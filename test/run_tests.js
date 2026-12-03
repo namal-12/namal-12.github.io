@@ -480,7 +480,7 @@ async function rejects(p, re, msg) {
     const f2 = await A('admin_create_facility', { p_name: 'מועדון דיירים', p_slug: 'club' });
     assert.ok(f2.id);
     await rejects(A('admin_create_facility', { p_name: 'כפול', p_slug: 'club' }), /כבר קיים/);
-    await A('admin_update_facility', { p_id: f2.id, p: { require_approval: false, max_bookings_per_apt_month: 0 } });
+    await A('admin_update_facility', { p_id: f2.id, p: { require_approval: false, max_bookings_per_apt_month: 0, booking_mode: 'both' } });
     assert.equal((await R('get_public_config')).facilities.length, 2);
     const tk = await login('2');
     const day = d(15);

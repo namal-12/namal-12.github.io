@@ -66,7 +66,7 @@ create table if not exists facilities (
   open_min                  int not null default 480,    -- שעת פתיחה בדקות מחצות (480 = 08:00)
   close_min                 int not null default 1380,   -- שעת סגירה (1380 = 23:00, עד 1440)
   time_step_min             int not null default 30,     -- רזולוציית בחירת שעות
-  booking_mode              text not null default 'both',-- hours | full_day | both
+  booking_mode              text not null default 'full_day',-- hours | full_day | both
   max_duration_min          int not null default 480,    -- משך מקסימלי להזמנת שעות
   buffer_min                int not null default 60,     -- זמן מינימלי בין הזמנות (ניקיון)
   max_guests                int not null default 40,

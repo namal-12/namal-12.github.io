@@ -45,13 +45,17 @@ function doPost(e) {
     b.notes ? 'הערות: ' + b.notes : ''
   ].filter(Boolean).join('\n');
 
-  if (ev) {
-    ev.setTime(start, end); ev.setTitle(title); ev.setDescription(desc);
+  // יום מלא: אירוע של יום שלם, באדום. (הממתין לאישור מסומן בכותרת)
+  if (ev) ev.deleteEvent();
+  var day = at_(b.event_date, 0);
+  if (b.full_day) {
+    ev = cal.createAllDayEvent(title, day, { description: desc });
+    ev.addPopupReminder(720);
   } else {
     ev = cal.createEvent(title, start, end, { description: desc });
     ev.addPopupReminder(60);
   }
-  ev.setColor(pending ? CalendarApp.EventColor.ORANGE : CalendarApp.EventColor.GREEN);
+  ev.setColor(CalendarApp.EventColor.RED);
   mail_(b, data.kind, null);
   return out_({ ok: true, action: ev ? 'upserted' : 'none' });
 }
