@@ -362,7 +362,7 @@ async function openBookingForm(date, booking = null) {
         <label class="field"><span>מספר משתתפים משוער</span><input id="bk-guests" type="number" inputmode="numeric" min="1" max="${f.max_guests}" required value="${edit ? booking.guests : ''}">
           <span class="hint">עד ${f.max_guests} משתתפים</span></label>
         <label class="field"><span>הערות נוספות (לא חובה)</span><textarea id="bk-notes" maxlength="500">${edit ? booking.notes || '' : ''}</textarea></label>
-        ${edit ? '' : html`<label class="check"><input type="checkbox" id="bk-pay50"><span>מאשר/ת תשלום של 50 ₪ בעת לקיחת המפתח מוועד הבית (לא חובה)</span></label>`}
+        ${edit ? '' : html`<label class="check"><input type="checkbox" id="bk-pay50"><span>מאשר/ת תשלום של 50 ₪ בעת לקיחת המפתח מוועד הבית</span></label>`}
         ${edit ? '' : html`<label class="check" id="bk-rules-w"><input type="checkbox" id="bk-rules" disabled><span>קראתי והסכמתי ל<a href="#" data-act="show-rules">תקנון חדר הדיירים</a><br><small class="muted" id="bk-rules-hint">יש ללחוץ על "תקנון חדר הדיירים" ולקרוא אותו לפני סימון האישור.</small></span></label>`}
         <div class="notice" style="margin-top:1rem">
           ${f.require_approval ? 'ההזמנה תישלח לאישור ועד הבית, והסטטוס יופיע באזור האישי.' : 'ההזמנה תאושר מיידית.'}
@@ -563,7 +563,7 @@ async function showRules() {
 }
 async function showRulesModal() {
   try { const r = await getRules(); const mm = openModal(html`<div class="modal-head"><h2>תקנון חדר הדיירים</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <div class="modal-body">${rulesHtml(r)}</div><div class="modal-foot"><button class="btn btn-primary" data-close>הבנתי, חזרה להזמנה</button></div>`, { cls: 'modal-lg', label: 'תקנון' }); return mm; }
+    <div class="modal-body">${rulesHtml(r)}</div><div class="modal-foot"><button class="btn btn-primary" data-close data-agree="1">מאשר את התקנון</button></div>`, { cls: 'modal-lg', label: 'תקנון' }); mm.el.addEventListener('click', (e) => { if (e.target.closest('[data-agree]')) { const c = document.getElementById('bk-rules'); if (c) { c.disabled = false; c.checked = true; const h = document.getElementById('bk-rules-hint'); if (h) h.classList.add('hidden'); } } }); return mm; }
   catch (e) { fail(e); }
 }
 

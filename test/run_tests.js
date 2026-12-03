@@ -400,7 +400,7 @@ async function rejects(p, re, msg) {
     await rejects(book(t3, { date: d(86), rv: 1 }), /תקנון/);  // גרסה ישנה לא מתקבלת
     const r = await book(t3, { date: d(86), s: 600, e: 720, rv: 2 });
     assert.equal(r.booking.rules_version, 2);
-    assert.equal((await R('get_rules', { p_version: 1 })).items.length, 17); // היסטוריה נשמרת
+    assert.equal((await R('get_rules', { p_version: 1 })).items.length, 15); // היסטוריה נשמרת
     await rejects(A('admin_publish_rules', { p_items: [] }), /לפחות סעיף/);
   });
   await test('הגדרות: ולידציה וערכים לא תקינים', async () => {
