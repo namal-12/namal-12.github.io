@@ -161,7 +161,7 @@ button.chip { border: 1.5px solid #bfdcb1; cursor: pointer; }
 .bcard .top { display: flex; justify-content: space-between; align-items: flex-start; gap: .6rem; }
 .bcard .when { font-weight: 800; font-size: 1.1rem; }
 .bcard .acts { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .3rem; }
-.rules ol { padding-inline-start: 1.4rem; margin: 0; } .rules li { margin-bottom: .7rem; font-size: 1.05rem; }
+.rules ol { padding-inline-start: 1.4rem; margin: 0; } .rules li { white-space: pre-line; margin-bottom: .7rem; font-size: 1.05rem; }
 .success-mark { width: 76px; height: 76px; border-radius: 50%; background: var(--free-bg); display: grid; place-items: center; margin: 0 auto .8rem; }
 .bigno { font-size: 1.7rem; font-weight: 800; letter-spacing: .02em; direction: ltr; display: inline-block; }
 

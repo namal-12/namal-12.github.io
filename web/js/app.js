@@ -362,7 +362,8 @@ async function openBookingForm(date, booking = null) {
         <label class="field"><span>מספר משתתפים משוער</span><input id="bk-guests" type="number" inputmode="numeric" min="1" max="${f.max_guests}" required value="${edit ? booking.guests : ''}">
           <span class="hint">עד ${f.max_guests} משתתפים</span></label>
         <label class="field"><span>הערות נוספות (לא חובה)</span><textarea id="bk-notes" maxlength="500">${edit ? booking.notes || '' : ''}</textarea></label>
-        ${edit ? '' : html`<label class="check" id="bk-rules-w"><input type="checkbox" id="bk-rules" disabled><span>קראתי והסכמתי ל<a href="#" data-act="show-rules">תקנון חדר הדיירים</a> (גרסה ${rules.version})<br><small class="muted" id="bk-rules-hint">יש ללחוץ על "תקנון חדר הדיירים" ולקרוא אותו לפני סימון האישור.</small></span></label>`}
+        ${edit ? '' : html`<label class="check"><input type="checkbox" id="bk-pay50"><span>מאשר/ת תשלום של 50 ₪ בעת לקיחת המפתח מוועד הבית (לא חובה)</span></label>`}
+        ${edit ? '' : html`<label class="check" id="bk-rules-w"><input type="checkbox" id="bk-rules" disabled><span>קראתי והסכמתי ל<a href="#" data-act="show-rules">תקנון חדר הדיירים</a><br><small class="muted" id="bk-rules-hint">יש ללחוץ על "תקנון חדר הדיירים" ולקרוא אותו לפני סימון האישור.</small></span></label>`}
         <div class="notice" style="margin-top:1rem">
           ${f.require_approval ? 'ההזמנה תישלח לאישור ועד הבית, והסטטוס יופיע באזור האישי.' : 'ההזמנה תאושר מיידית.'}
           ${f.cancel_deadline_hours ? ` ניתן לבטל${f.allow_resident_edit ? ' או לערוך' : ''} עד ${f.cancel_deadline_hours} שעות לפני האירוע.` : ''}
@@ -443,7 +444,7 @@ async function openBookingForm(date, booking = null) {
     let type = q('#bk-type').value; if (type === 'אחר') type = q('#bk-type-other').value.trim() || 'אחר';
     if (!edit && q('#bk-rules').disabled) return show('יש לפתוח ולקרוא את התקנון לפני האישור');
     if (!edit && !q('#bk-rules').checked) return show('יש לאשר שקראתם והסכמתם לתקנון חדר הדיירים');
-    const common = { p_date: st.date, p_start: st.s, p_end: st.e, p_event_type: type, p_guests: guests, p_notes: q('#bk-notes').value.trim() || null,
+    const common = { p_date: st.date, p_start: st.s, p_end: st.e, p_event_type: type, p_guests: guests, p_notes: ([q('#bk-notes').value.trim(), (!edit && q('#bk-pay50') && q('#bk-pay50').checked) ? '✔ מאשר/ת תשלום 50 ₪ בלקיחת מפתח מהוועד' : ''].filter(Boolean).join('\n').slice(0, 500)) || null,
                      p_full_name: q('#bk-name').value.trim(), p_phone: q('#bk-phone').value.trim() };
     await busy(q('#bk-submit'), async () => {
       try {
