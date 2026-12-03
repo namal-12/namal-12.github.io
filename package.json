@@ -1,0 +1,12 @@
+{
+  "name": "nemal12-residents-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "נמל 12 | חדר דיירים – מערכת הזמנות. האתר עצמו ללא build וללא תלויות; package.json משמש רק להרצת הבדיקות.",
+  "scripts": {
+    "test": "node test/run_tests.js",
+    "dev:db": "bash test/setup_dev_db.sh",
+    "dev": "N12_DB=n12ui node test/dev-server.js 8787",
+    "test:ui": "python3 test/e2e_ui.py"
+  }
+}
