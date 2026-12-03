@@ -525,7 +525,19 @@ async function pageSettings(el) {
       <label class="field"><span>הודעה כללית במסך הראשי (ריק = ללא הודעה)</span><textarea name="announcement" rows="2" maxlength="500">${app0.announcement || ''}</textarea></label>
       <label class="field"><span>פרטי קשר לוועד (מופיע בתחתית האתר)</span><input name="contact_info" maxlength="300" value="${app0.contact_info || ''}"></label>
       <label class="field"><span>שם הבניין</span><input name="building_name" maxlength="60" value="${app0.building_name || 'נמל 12'}"></label></fieldset>
-      <button class="btn btn-primary" type="submit">שמירת הודעות</button></form>`);
+      <button class="btn btn-primary" type="submit">שמירת הודעות</button></form>
+    <form id="af3" style="margin-top:2rem"><fieldset class="fieldset"><legend>הרשמת דיירים</legend>
+      <label class="field"><span>מצב הרשמה עצמית</span><select name="registration_mode">
+        <option value="open"${app0.registration_mode === 'code' || app0.registration_mode === 'off' ? '' : ' selected'}>פתוחה – כל מי שיש לו את הקישור יכול להירשם</option>
+        <option value="code"${app0.registration_mode === 'code' ? ' selected' : ''}>דורשת קוד בניין (מפרסמים פעם אחת בקבוצה)</option>
+        <option value="off"${app0.registration_mode === 'off' ? ' selected' : ''}>כבויה – רק הוועד מוסיף דיירים</option></select>
+        <span class="hint">בהרשמה פתוחה כל אחד יכול להירשם ולהזמין על שם כל דירה. אם חשוב לכם לשלוט – הפעילו "נדרש אישור ועד הבית" בהגדרות המתקן, או עברו לקוד בניין.</span></label>
+      <label class="field"><span>קוד בניין</span><input name="building_code" maxlength="32" autocomplete="off" value="${app0.building_code || ''}"><span class="hint">נדרש רק במצב "קוד בניין". 4-32 תווים. אפשר להחליף בכל עת.</span></label></fieldset>
+      <fieldset class="fieldset"><legend>חיווי ליומן גוגל</legend>
+        <p class="muted">בכל הזמנה, עדכון או ביטול – אירוע מתווסף/מתעדכן ביומן הגוגל שלכם ונשלח אליכם מייל. ההגדרה חד-פעמית (ראו README, פרק "חיווי ליומן גוגל").</p>
+        <label class="field"><span>כתובת Web App של Google Apps Script</span><input name="notify_webhook_url" dir="ltr" maxlength="500" placeholder="https://script.google.com/macros/s/.../exec" value="${app0.notify_webhook_url || ''}"></label>
+        <label class="field"><span>סוד משותף (אותו ערך שהוגדר כ-SECRET בסקריפט)</span><input name="notify_webhook_secret" dir="ltr" maxlength="100" autocomplete="off" value="${app0.notify_webhook_secret || ''}"></label></fieldset>
+      <button class="btn btn-primary" type="submit">שמירת הגדרות הרשמה ויומן</button></form>`);
   $('#ff').addEventListener('submit', async (e) => {
     e.preventDefault(); const v = e.target.elements; const o = parseT(v.open.value), c = parseT(v.close.value);
     if (o == null || c == null) return toast('שעות פתיחה/סגירה לא תקינות (HH:MM)', 'err');
@@ -540,12 +552,16 @@ async function pageSettings(el) {
     e.preventDefault(); const v = e.target.elements;
     try { await A('admin_update_app_settings', { p: { announcement: v.announcement.value, contact_info: v.contact_info.value, building_name: v.building_name.value } }); toast('נשמר'); } catch (ex) { err(ex); }
   });
+  $('#af3').addEventListener('submit', async (e) => {
+    e.preventDefault(); const v = e.target.elements;
+    try { await A('admin_update_app_settings', { p: { registration_mode: v.registration_mode.value, building_code: v.building_code.value, notify_webhook_url: v.notify_webhook_url.value, notify_webhook_secret: v.notify_webhook_secret.value } }); toast('נשמר'); } catch (ex) { err(ex); }
+  });
 }
 
 // ------------------------------------------------------------------ יומן פעילות
 const AL = { 'booking.create': 'יצירת הזמנה', 'booking.update': 'עדכון הזמנה', 'booking.cancel': 'ביטול הזמנה (ע"י דייר)', 'booking.status.approved': 'אישור הזמנה', 'booking.status.rejected': 'דחיית הזמנה', 'booking.status.cancelled': 'ביטול הזמנה (ע"י ועד)', 'booking.status.pending': 'החזרה להמתנה',
   'block.create': 'הוספת חסימה', 'block.delete': 'הסרת חסימה', 'block.recurring.create': 'הוספת חסימה חוזרת', 'block.recurring.delete': 'הסרת חסימה חוזרת', 'apartment.create': 'הוספת דירה', 'apartment.update': 'עדכון דירה', 'apartment.delete': 'מחיקת דירה',
-  'resident.create': 'הוספת דייר', 'resident.update': 'עדכון דייר', 'resident.block': 'חסימת דייר', 'resident.delete': 'מחיקת דייר', 'resident.reset_code': 'איפוס קוד אישי', 'resident.import': 'ייבוא דיירים',
+  'resident.create': 'הוספת דייר', 'resident.update': 'עדכון דייר', 'resident.block': 'חסימת דייר', 'resident.delete': 'מחיקת דייר', 'resident.reset_code': 'איפוס קוד אישי', 'resident.import': 'ייבוא דיירים', 'resident.register': 'הרשמה עצמית של דייר',
   'rules.publish': 'פרסום תקנון', 'facility.update': 'עדכון הגדרות מתקן', 'facility.create': 'הוספת מתקן', 'settings.update': 'עדכון הודעות', 'admin.add': 'הוספת מנהל', 'admin.enable': 'הפעלת מנהל', 'admin.disable': 'השבתת מנהל', 'backup.restore': 'שחזור מגיבוי', 'demo.remove': 'הסרת נתוני דוגמה' };
 let actQ = '', actOff = 0;
 async function pageActivity(el) {

@@ -541,6 +541,91 @@ async function rejects(p, re, msg) {
     assert.equal((await runSql(`select count(*) from apartments where number='D1'`)).out.trim(), '0');
   });
 
+  console.log('\nהרשמה עצמית ו-Webhook ליומן');
+  const REG = (o) => R('resident_register', { p_apartment: '77', p_name: 'דיירת חדשה', p_phone: '052-7777777', p_code: null, p_building_code: null, ...o });
+  await test('הרשמה פתוחה: יוצרת דירה ודייר, מפיקה קוד, וההתחברות עובדת', async () => {
+    assert.equal((await R('get_public_config')).registration_mode, 'open');
+    const r = await REG({});
+    assert.equal(r.ok, true); assert.match(r.generated_code, /^\d{6}$/); assert.equal(r.resident.apartment, '77');
+    assert.equal((await R('resident_me', { p_token: r.token })).full_name, 'דיירת חדשה');
+    const l = await R('resident_login', { p_apartment: '77', p_code: r.generated_code });
+    assert.equal(l.ok, true);
+    assert.equal((await R('resident_login', { p_apartment: '77', p_code: '000001' })).ok, false);
+  });
+  await test('קוד שבחר הדייר: חוקיות, חולשה וייחודיות בדירה', async () => {
+    assert.equal((await REG({ p_apartment: '78', p_phone: '0521110001', p_code: '12345' })).error, 'weak_code');
+    assert.equal((await REG({ p_apartment: '78', p_phone: '0521110001', p_code: '111111' })).error, 'weak_code');
+    assert.equal((await REG({ p_apartment: '78', p_phone: '0521110001', p_code: '123456' })).error, 'weak_code');
+    const ok = await REG({ p_apartment: '78', p_phone: '0521110001', p_code: '482915' });
+    assert.equal(ok.ok, true); assert.equal(ok.generated_code, null);
+    const clash = await REG({ p_apartment: '78', p_name: 'שכן', p_phone: '0521110002', p_code: '482915' });
+    assert.equal(clash.error, 'code_taken');
+    assert.equal((await REG({ p_apartment: '78', p_name: 'שכן', p_phone: '0521110002', p_code: '739104' })).ok, true);
+    assert.equal((await R('resident_login', { p_apartment: '78', p_code: '739104' })).resident.full_name, 'שכן');
+  });
+  await test('שחזור קוד שנשכח: אותה דירה ואותו טלפון מחליפים קוד ומנתקים מכשירים', async () => {
+    const first = await REG({ p_apartment: '79', p_phone: '0523330000', p_code: '246801' });
+    const second = await REG({ p_apartment: '79', p_phone: '052-333-0000', p_code: '135790' });
+    assert.equal(second.ok, true); assert.equal(second.resident.id, first.resident.id);
+    assert.equal((await R('resident_login', { p_apartment: '79', p_code: '246801' })).ok, false);
+    assert.equal((await R('resident_login', { p_apartment: '79', p_code: '135790' })).ok, true);
+    await rejects(R('resident_me', { p_token: first.token }), /פג תוקף/);
+    assert.equal((await runSql(`select count(*) from residents where apartment_id=(select id from apartments where number='79')`)).out.trim(), '1');
+  });
+  await test('ולידציה: דירה/שם/טלפון לא תקינים; דייר חסום לא מתחבר מחדש', async () => {
+    assert.equal((await REG({ p_apartment: '<b>' })).error, 'invalid');
+    assert.equal((await REG({ p_apartment: '' })).error, 'invalid');
+    assert.equal((await REG({ p_apartment: '80', p_name: 'א' })).error, 'invalid');
+    assert.equal((await REG({ p_apartment: '80', p_phone: 'abc' })).error, 'invalid');
+    assert.equal((await REG({ p_apartment: '12א', p_phone: '0524440000' })).ok, true);
+    await runSql(`update residents set blocked=true where apartment_id=(select id from apartments where number='12א')`);
+    assert.equal((await REG({ p_apartment: '12א', p_phone: '0524440000' })).error, 'blocked');
+    await runSql(`update apartments set active=false where number='12א'`);
+    assert.equal((await REG({ p_apartment: '12א', p_phone: '0524440009' })).error, 'closed');
+  });
+  await test('מגבלות: מקסימום דיירים לדירה והגבלת קצב לדירה', async () => {
+    for (let i = 0; i < 8; i++) assert.equal((await REG({ p_apartment: '81', p_name: 'דייר ' + i, p_phone: '05255500' + (10 + i) })).ok, true);
+    assert.equal((await REG({ p_apartment: '81', p_name: 'עוד אחד', p_phone: '0525550099' })).error, 'rate');
+    await runSql(`delete from login_attempts where key like 'reg:%'`);
+    assert.equal((await REG({ p_apartment: '81', p_name: 'עוד אחד', p_phone: '0525550099' })).error, 'full');
+    await runSql(`delete from login_attempts where key like 'reg:%'`);
+  });
+  await test('מצב "קוד בניין" ומצב כבוי; הגדרות מוגנות להרשאת מנהל', async () => {
+    await rejects(A('admin_update_app_settings', { p: { registration_mode: 'code' } }), /להגדיר קוד בניין/);
+    await rejects(A('admin_update_app_settings', { p: { registration_mode: 'weird' } }), /מצב הרשמה/);
+    await rejects(A('admin_update_app_settings', { p: { evil: '1' } }), /לא מוכרת/);
+    await rejects(R('admin_update_app_settings', { p: { registration_mode: 'off' } }), /permission denied|אין הרשאה/);
+    await A('admin_update_app_settings', { p: { building_code: 'MAGDAL-12', registration_mode: 'code' } });
+    assert.equal((await R('get_public_config')).registration_mode, 'code');
+    assert.equal((await REG({ p_apartment: '90', p_phone: '0526660000' })).error, 'bad_building_code');
+    assert.equal((await REG({ p_apartment: '90', p_phone: '0526660000', p_building_code: 'wrong' })).error, 'bad_building_code');
+    assert.equal((await REG({ p_apartment: '90', p_phone: '0526660000', p_building_code: 'MAGDAL-12' })).ok, true);
+    // ניחוש קוד בניין מוגבל
+    for (let i = 0; i < 10; i++) await REG({ p_apartment: '91', p_phone: '0526660001', p_building_code: 'x' + i });
+    assert.equal((await REG({ p_apartment: '91', p_phone: '0526660001', p_building_code: 'MAGDAL-12' })).error, 'locked');
+    await runSql(`delete from login_attempts where key = 'regcode:*'`);
+    // הסודות לא נרשמים ביומן הפעילות
+    const log = (await runSql(`select details::text from activity_log where action='settings.update' order by id desc limit 1`)).out;
+    assert.ok(!/MAGDAL/.test(log));
+    await A('admin_update_app_settings', { p: { registration_mode: 'off' } });
+    assert.equal((await REG({ p_apartment: '92', p_phone: '0526660002' })).error, 'closed');
+    await A('admin_update_app_settings', { p: { registration_mode: 'open' } });
+    assert.equal((await REG({ p_apartment: '92', p_phone: '0526660002' })).ok, true);
+  });
+  await test('Webhook: הגדרה מוגבלת ל-https, ולעולם לא מכשיל הזמנה; עדכון מועד נרשם בתור', async () => {
+    await rejects(A('admin_update_app_settings', { p: { notify_webhook_url: 'http://insecure.example' } }), /https/);
+    await A('admin_update_app_settings', { p: { notify_webhook_url: 'https://script.google.com/macros/s/TEST/exec', notify_webhook_secret: 's3cret' } });
+    const tk = (await REG({ p_apartment: '93', p_phone: '0527770000' })).token;
+    const b = await book(tk, { date: d(41), s: 600, e: 720, rv: RV });
+    assert.ok(b.ok, 'ההזמנה חייבת להצליח גם אם ה-Webhook לא זמין');
+    await R('resident_update_booking', { p_token: tk, p_id: b.booking.id, p_date: d(42), p_start: 660, p_end: 780, p_event_type: 'עדכון', p_guests: 5, p_notes: null, p_full_name: null, p_phone: null });
+    const kinds = (await runSql(`select kind from notification_outbox where booking_id='${b.booking.id}' order by id`)).out.trim().split('\n');
+    assert.deepEqual(kinds, ['booking_approved', 'booking_updated']);
+    const pl = JSON.parse((await runSql(`select payload::text from notification_outbox where booking_id='${b.booking.id}' order by id desc limit 1`)).out.trim());
+    assert.equal(pl.event_date, d(42)); assert.equal(pl.apt_number, '93'); assert.equal(pl.guests, 5); assert.ok(pl.facility_name);
+    await A('admin_update_app_settings', { p: { notify_webhook_url: '', notify_webhook_secret: '' } });
+  });
+
   console.log(`\nסיכום: ${passed} עברו, ${failed} נכשלו`);
   if (failed) { for (const [n, e] of failures) console.log('\n✘', n, '\n', e.stack || e); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

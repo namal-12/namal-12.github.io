@@ -3,7 +3,7 @@ import { rpc, isConfigured } from './api.js';
 import {
   html, raw, esc, mount, $, $$, toast, openModal, confirmDialog, downloadFile, onActions, busy,
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
-  freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL,
+  freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
@@ -220,11 +220,13 @@ function openLogin(note = '') {
         <label class="field"><span>קוד אישי</span>
           <div class="row keep" style="align-items:stretch"><input id="lg-code" type="password" inputmode="numeric" autocomplete="off" required style="flex:1">
           <button type="button" class="btn btn-ghost" id="lg-show" aria-label="הצגת הקוד">הצג</button></div>
-          <span class="hint">אין לכם קוד או שאיבדתם אותו? פנו לוועד הבית.</span></label>
+          ${regOpen() ? html`<span class="hint">פעם ראשונה, או שכחתם את הקוד? לחצו "הרשמה / שחזור קוד" למטה.</span>` : html`<span class="hint">אין לכם קוד או שאיבדתם אותו? פנו לוועד הבית.</span>`}</label>
       </div>
-      <div class="modal-foot"><button class="btn btn-primary" type="submit">כניסה</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div>
+      <div class="modal-foot"><button class="btn btn-primary" type="submit">כניסה</button>${regOpen() ? html`<button type="button" class="btn btn-ghost" id="lg-reg">הרשמה / שחזור קוד</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div>
     </form>`, { cls: 'modal-sm', label: 'כניסת דיירים', onClose: () => { S.afterLogin = null; } });
   const f = m.el.querySelector('#login-form'), err = m.el.querySelector('#login-err');
+  const regBtn = m.el.querySelector('#lg-reg');
+  if (regBtn) regBtn.addEventListener('click', () => { const next = S.afterLogin; m.close(); S.afterLogin = next; openRegister(); });
   m.el.querySelector('#lg-show').addEventListener('click', (e) => {
     const i = m.el.querySelector('#lg-code'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; e.target.textContent = show ? 'הסתר' : 'הצג';
   });
@@ -246,6 +248,60 @@ function openLogin(note = '') {
   });
 }
 
+// ------------------------------------------------------------------ הרשמה עצמית / שחזור קוד
+const regOpen = () => !!S.cfg && ['open', 'code'].includes(S.cfg.registration_mode);
+
+function openRegister() {
+  if ($('#reg-form')) return;
+  const needBC = S.cfg.registration_mode === 'code';
+  const m = openModal(html`
+    <div class="modal-head"><h2>הרשמה / שחזור קוד</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+    <form id="reg-form" autocomplete="off" novalidate>
+      <div class="modal-body">
+        <p class="muted">ממלאים פעם אחת ומקבלים קוד אישי לכניסה. שכחתם את הקוד? הירשמו שוב עם אותה דירה ואותו טלפון – הקוד יוחלף.</p>
+        <div class="form-error hidden" id="reg-err" role="alert"></div>
+        <label class="field"><span>מספר דירה</span><input id="rg-apt" required maxlength="10" autocomplete="off" value="${ls.get(APT_KEY) || ''}"></label>
+        <label class="field"><span>שם מלא</span><input id="rg-name" required maxlength="60" autocomplete="name"></label>
+        <label class="field"><span>טלפון נייד</span><input id="rg-phone" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel"></label>
+        ${needBC ? html`<label class="field"><span>קוד הבניין</span><input id="rg-bc" required maxlength="32" autocomplete="off"><span class="hint">את קוד הבניין פרסם הוועד בקבוצת הוואטסאפ.</span></label>` : ''}
+        <label class="field"><span>קוד אישי (לא חובה)</span><input id="rg-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 ספרות, או השאירו ריק">
+          <span class="hint">השאירו ריק והמערכת תפיק לכם קוד אקראי.</span></label>
+      </div>
+      <div class="modal-foot"><button class="btn btn-primary" type="submit">הרשמה וכניסה</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div>
+    </form>`, { cls: 'modal-sm', label: 'הרשמת דיירים', onClose: () => { S.afterLogin = null; } });
+  const f = m.el.querySelector('#reg-form'), err = m.el.querySelector('#reg-err');
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault(); err.classList.add('hidden');
+    const g = (id) => { const i = m.el.querySelector(id); return i ? i.value.trim() : ''; };
+    await busy(f.querySelector('[type=submit]'), async () => {
+      try {
+        const r = await rpc('resident_register', { p_apartment: g('#rg-apt'), p_name: g('#rg-name'), p_phone: g('#rg-phone'), p_code: g('#rg-code') || null, p_building_code: g('#rg-bc') || null });
+        if (!r.ok) { err.textContent = r.message; err.classList.remove('hidden'); return; }
+        S.token = r.token; ls.set(TOKEN_KEY, r.token); ls.set(APT_KEY, g('#rg-apt'));
+        S.me = await authed('resident_me');
+        const next = S.afterLogin; S.afterLogin = null;
+        m.close(); renderChrome(); route();
+        const done = () => { toast(`שלום ${S.me.full_name}, ברוכים הבאים!`); if (next) next(); };
+        if (r.generated_code) showNewCode(r.generated_code, S.me.apartment, done); else done();
+      } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
+    });
+  });
+}
+
+function showNewCode(code, apt, done) {
+  const m = openModal(html`
+    <div class="modal-head"><h2>הקוד האישי שלכם</h2></div>
+    <div class="modal-body" style="text-align:center">
+      <p>שמרו את הקוד – תצטרכו אותו בכניסה הבאה:</p>
+      <p style="font-size:2.4rem;font-weight:700;letter-spacing:.3em;direction:ltr;margin:.6rem 0">${code}</p>
+      <p class="muted">דירה ${apt}. אם תשכחו, אפשר להירשם שוב עם אותו טלפון ולקבל קוד חדש.</p>
+    </div>
+    <div class="modal-foot"><button class="btn btn-ghost" id="nc-copy" type="button">העתקת הקוד</button><button class="btn btn-primary" id="nc-ok" type="button">שמרתי, המשך</button></div>`,
+    { cls: 'modal-sm', label: 'קוד אישי חדש', dismissable: false, onClose: () => done() });
+  m.el.querySelector('#nc-copy').addEventListener('click', async () => { await copyText(code); toast('הקוד הועתק'); });
+  m.el.querySelector('#nc-ok').addEventListener('click', () => m.close());
+}
+
 async function logout() {
   const t = S.token; S.token = null; S.me = null; S.my = null; ls.set(TOKEN_KEY, null);
   try { await rpc('resident_logout', { p_token: t }); } catch { /* ignore */ }
@@ -259,7 +315,7 @@ function requireLogin(next, note) {
 
 // ------------------------------------------------------------------ הזמנה / עריכה
 function startBooking(date, booking = null) {
-  requireLogin(() => openBookingForm(date, booking), 'כדי להזמין את החדר יש להזדהות עם מספר דירה וקוד אישי.');
+  requireLogin(() => openBookingForm(date, booking), 'כדי להזמין את החדר יש להיכנס (או להירשם בפעם הראשונה).');
 }
 
 async function getRules() {

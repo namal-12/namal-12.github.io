@@ -112,6 +112,20 @@ with sync_playwright() as p:
     ad.evaluate("location.hash='#/activity'"); ad.wait_for_selector('#act table'); check('יומן פעילות מציג פעולות מנהל', 'אישור הזמנה' in ad.inner_text('#act'))
     # הרשאות: משתמש מאומת לא מנהל לא נכנס; ללא התחברות אין גישה
     ca2,ad2=newctx(1280,900); ad2.goto(BASE+'admin.html'); check('ללא התחברות מוצג מסך כניסה', ad2.locator('#lf').count()==1); ca2.close()
+    print('\nהרשמה עצמית')
+    c9,r9=newctx(); r9.goto(BASE); r9.wait_for_selector('.cal button.day')
+    r9.click('[data-act=login]'); r9.click('#lg-reg'); r9.wait_for_selector('#reg-form')
+    r9.fill('#rg-apt','501'); r9.fill('#rg-name','דנה הרשמה'); r9.fill('#rg-phone','052-1234567'); r9.click('#reg-form [type=submit]')
+    r9.wait_for_selector('#nc-ok')
+    code=r9.inner_text('.modal p[style*=font-size]').strip()
+    check('הרשמה מציגה קוד אישי בן 6 ספרות', re.fullmatch(r'\d{6}',code) is not None, code)
+    r9.click('#nc-ok'); r9.wait_for_selector('#nc-ok',state='detached'); r9.wait_for_timeout(500)
+    check('אחרי ההרשמה הדייר מחובר', '501' in r9.inner_text('#userchip'))
+    c10,r10=newctx(); r10.goto(BASE); r10.wait_for_selector('.cal button.day'); resident_login(r10,'501',code); r10.wait_for_selector('#login-form',state='detached'); r10.wait_for_timeout(500)
+    check('כניסה עם הקוד שהופק', '501' in r10.inner_text('#userchip'))
+    check('ללא שגיאות JS בהרשמה', not r9.logs and not r10.logs, str(r9.logs+r10.logs))
+    c9.close(); c10.close()
+
     errs=[l for pg in (r1,ad) for l in pg.logs if 'Failed to load resource' not in l]
     check('אין שגיאות JavaScript בקונסול', not errs, str(errs[:3]))
     br.close()
