@@ -88,7 +88,9 @@ async function enter() {
 window.addEventListener('hashchange', () => { if (S.me) route(); });
 
 function route() {
-  const h = location.hash.replace(/^#\/?/, '') || 'dashboard';
+  const [h0, deepNo] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
+  const h = h0;
+  if (h === 'bookings' && /^\d{1,12}$/.test(deepNo || '')) { S.deep = deepNo; Object.assign(BF, { status: 'all', from: '', to: '', q: deepNo, offset: 0 }); history.replaceState(null, '', '#/bookings'); }
   S.page = PAGES.some(([k]) => k === h) ? h : 'dashboard';
   mount(app, html`<div class="admin-shell">
     <nav class="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) =>
@@ -162,6 +164,7 @@ async function loadBookings() {
         <td data-l="תשלום">${Number(b.payment_amount) > 0 ? html`<span class="badge ${b.payment_status === 'paid' ? 'paid' : 'unpaid'}">${PAY[b.payment_status]}</span>` : '—'}</td></tr>`)}</tbody></table></div>
       ${pages > 1 ? html`<div class="pager"><button class="btn btn-ghost btn-sm" data-act="bpage" data-d="-1" ${cur <= 1 ? 'disabled' : ''}>הקודם</button><span>עמוד ${cur} מתוך ${pages}</span><button class="btn btn-ghost btn-sm" data-act="bpage" data-d="1" ${cur >= pages ? 'disabled' : ''}>הבא</button></div>` : ''}`
     : html`<div class="card empty">לא נמצאו הזמנות.</div>`}`);
+  if (S.deep) { const d = S.deep; S.deep = null; const hit = r.rows.find((x) => String(x.booking_no) === d); if (hit) bookingModal(hit); }
 }
 
 async function exportCSV(btn) {

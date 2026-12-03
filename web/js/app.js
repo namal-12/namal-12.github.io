@@ -411,6 +411,8 @@ async function openBookingForm(date, booking = null) {
       st.ivs = d.iv.filter((i) => !(edit && st.date === booking.event_date && i.m && i.s === booking.start_min && i.e === booking.end_min));
       st.wins = freeWindows(st.ivs, f);
       if (edit && st.date === booking.event_date && st.s == null) { st.s = booking.start_min; st.e = booking.end_min; }
+      // ברירת מחדל להזמנה חדשה: 17:00–19:00 (אם פנוי ובמסגרת הכללים)
+      if (!edit && st.s == null && st.mode === 'hours' && 1020 >= f.open_min && 1140 <= f.close_min && 1140 - 1020 <= f.max_duration_min && rangeFree(st.wins, 1020, 1140)) { st.s = 1020; st.e = 1140; }
       drawDyn();
     } catch (e) { st.wins = []; st.s = st.e = null; mount(dyn, html`<div class="notice bad">${e.message}</div>`); }
   }

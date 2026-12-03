@@ -8,6 +8,7 @@
  * אופציונלי: CALENDAR_ID = מזהה יומן ייעודי (ברירת מחדל: היומן הראשי שלכם)
  */
 var TZ = 'Asia/Jerusalem';
+var ADMIN_URL = 'https://shovalomri-alt.github.io/nemal12/admin.html';
 
 function doPost(e) {
   var props = PropertiesService.getScriptProperties();
@@ -92,7 +93,9 @@ function mail_(b, kind, cancelWord) {
   MailApp.sendEmail(to, 'חדר דיירים: ' + what + ' – דירה ' + b.apt_number + ', ' + d,
     what + '\n\nדירה ' + b.apt_number + ' – ' + b.full_name + ' (' + b.phone + ')\n' +
     d + ', ' + hh(b.start_min) + '-' + hh(b.end_min) + '\nסוג אירוע: ' + b.event_type +
-    '\nמשתתפים: ' + b.guests + '\nמספר הזמנה: ' + b.booking_no);
+    '\nמשתתפים: ' + b.guests + '\nמספר הזמנה: ' + b.booking_no +
+    (b.status === 'pending' ? '\n\nלאישור או דחייה (נדרשת כניסת ועד):\n' : '\n\nלצפייה בהזמנה באתר הניהול:\n') +
+    ADMIN_URL + '#/bookings/' + b.booking_no);
 }
 
 function out_(o) {
