@@ -70,7 +70,7 @@ create table if not exists facilities (
   max_duration_min          int not null default 480,    -- משך מקסימלי להזמנת שעות
   buffer_min                int not null default 60,     -- זמן מינימלי בין הזמנות (ניקיון)
   max_guests                int not null default 40,
-  max_bookings_per_apt_month int not null default 2,     -- 0 = ללא הגבלה
+  max_bookings_per_apt_month int not null default 10,     -- 0 = ללא הגבלה
   max_advance_days          int not null default 90,
   min_advance_hours         int not null default 24,
   cancel_deadline_hours     int not null default 48,     -- עד כמה שעות לפני האירוע ניתן לבטל/לערוך
