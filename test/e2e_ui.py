@@ -45,6 +45,9 @@ with sync_playwright() as p:
     r1.fill('#bk-guests','8'); r1.select_option('#bk-s','1080'); r1.select_option('#bk-e','1200')
     # ללא תקנון - נדחה בצד לקוח
     r1.click('#bk-submit'); r1.wait_for_selector('#bk-err:not(.hidden)'); check('חובה לאשר תקנון', 'תקנון' in r1.inner_text('#bk-err'))
+    check('תיבת התקנון נעולה עד פתיחת התקנון', r1.is_disabled('#bk-rules'))
+    r1.click('[data-act=show-rules]'); r1.wait_for_selector('.modal-lg'); r1.click('.modal-lg [data-close] >> nth=-1'); r1.wait_for_selector('.modal-lg', state='detached')
+    check('התיבה נפתחת אחרי פתיחת התקנון', not r1.is_disabled('#bk-rules'))
     r1.check('#bk-rules'); r1.click('#bk-submit'); r1.wait_for_selector('.bigno')
     bno=r1.inner_text('.bigno'); check('מסך אישור עם מספר הזמנה ייחודי', re.match(r'N12-\d{5}',bno) is not None, bno)
     check('קישור וואטסאפ מובנה', 'wa.me' in (r1.get_attribute('a.btn-wa','href') or ''))
