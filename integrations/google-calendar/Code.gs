@@ -62,6 +62,7 @@ function authorize() {
 }
 
 function find_(cal, no) {
+  no = String(no);
   var from = new Date(Date.now() - 30 * 864e5), to = new Date(Date.now() + 800 * 864e5);
   var list = cal.getEvents(from, to, { search: no });
   for (var i = 0; i < list.length; i++) {
