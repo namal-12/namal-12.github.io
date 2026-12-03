@@ -41,6 +41,7 @@ with sync_playwright() as p:
         d=free.nth(i).get_attribute('data-date')
         if d>time.strftime('%Y-%m-%d',time.localtime(time.time()+4*86400)): target=d; break
     r1.click(f'[data-date="{target}"]'); r1.wait_for_selector('#bk-form'); r1.wait_for_selector('#bk-s')
+    check('ברירת מחדל 17:00-19:00', r1.input_value('#bk-s')=='1020' and r1.input_value('#bk-e')=='1140', r1.input_value('#bk-s')+'/'+r1.input_value('#bk-e'))
     r1.fill('#bk-guests','8'); r1.select_option('#bk-s','1080'); r1.select_option('#bk-e','1200')
     # ללא תקנון - נדחה בצד לקוח
     r1.click('#bk-submit'); r1.wait_for_selector('#bk-err:not(.hidden)'); check('חובה לאשר תקנון', 'תקנון' in r1.inner_text('#bk-err'))
