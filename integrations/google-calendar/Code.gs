@@ -8,7 +8,7 @@
  * אופציונלי: CALENDAR_ID = מזהה יומן ייעודי (ברירת מחדל: היומן הראשי שלכם)
  */
 var TZ = 'Asia/Jerusalem';
-var ADMIN_URL = 'https://shovalomri-alt.github.io/nemal12/admin.html';
+var ADMIN_URL = 'https://namal-12.github.io/admin.html';
 
 function doPost(e) {
   var props = PropertiesService.getScriptProperties();
