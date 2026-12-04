@@ -71,7 +71,7 @@ create table if not exists facilities (
   buffer_min                int not null default 60,     -- זמן מינימלי בין הזמנות (ניקיון)
   max_guests                int not null default 40,
   max_bookings_per_apt_month int not null default 10,     -- 0 = ללא הגבלה
-  max_advance_days          int not null default 90,
+  max_advance_days          int not null default 365,
   min_advance_hours         int not null default 24,
   cancel_deadline_hours     int not null default 48,     -- עד כמה שעות לפני האירוע ניתן לבטל/לערוך
   allow_resident_edit       boolean not null default true,

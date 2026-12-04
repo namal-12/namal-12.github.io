@@ -113,10 +113,10 @@ function showCalendar() {
         <select id="fac-sel">${S.cfg.facilities.map((x) => html`<option value="${x.id}" ${x.id === f.id ? 'selected' : ''}>${x.name}</option>`)}</select></label>` : ''}
       <div class="cal-head"><div class="title" id="cal-title"></div><button class="btn btn-outline btn-sm" data-act="mtoday">חזרה להיום</button></div>
       <div class="cal-toolbar">
-        <button class="btn btn-ghost icon-btn" data-act="mprev" aria-label="חודש קודם">›</button>
+        <button class="btn btn-ghost icon-btn" data-act="mprev" aria-label="חודש קודם"><span dir="ltr">›</span></button>
         <select id="sel-m" aria-label="בחירת חודש">${HE_MONTHS.map((n, i) => html`<option value="${i + 1}">${n}</option>`)}</select>
         <select id="sel-y" aria-label="בחירת שנה"></select>
-        <button class="btn btn-ghost icon-btn" data-act="mnext" aria-label="חודש הבא">‹</button>
+        <button class="btn btn-ghost icon-btn" data-act="mnext" aria-label="חודש הבא"><span dir="ltr">‹</span></button>
       </div>
       <div class="legend" aria-hidden="true">
         <span><i style="background:var(--free-bg);border:1px solid #bfdcb1"></i>פנוי</span>
