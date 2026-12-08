@@ -5,12 +5,13 @@ import {
   fmtMin, fmtRange, parseYMD, ymd, dow, daysInMonth, addDays, HE_MONTHS, HE_DAYS, fmtDateShort, fmtDateLong, fmtDateTimeIL,
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
+import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
 const PAGES = [
   ['dashboard', 'לוח בקרה'], ['bookings', 'הזמנות'], ['calendar', 'לוח שנה'], ['blocks', 'חסימות'],
-  ['residents', 'דירות ודיירים'], ['rules', 'תקנון'], ['settings', 'הגדרות'], ['activity', 'יומן פעילות'],
+  ['residents', 'דירות ודיירים'], ['votes', 'הצבעות'], ['rules', 'תקנון'], ['settings', 'הגדרות'], ['activity', 'יומן פעילות'],
   ['admins', 'מנהלים'], ['backup', 'גיבוי ושחזור'],
 ];
 const isOwner = () => S.me && S.me.role === 'owner';
@@ -94,7 +95,7 @@ function route() {
   S.page = PAGES.some(([k]) => k === h) ? h : 'dashboard';
   mount(app, html`<div class="admin-shell">
     <nav class="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) =>
-      html`<button data-act="go" data-p="${k}" ${S.page === k ? raw('aria-current="page"') : ''}>${l}${k === 'bookings' && S.pending ? html`<span class="cnt" title="ממתינות לאישור">${S.pending}</span>` : ''}</button>`)}</nav>
+      html`<button data-act="go" data-p="${k}" ${S.page === k ? raw('aria-current="page"') : ''}>${l}${k === 'votes' ? html`<span class="beta">BETA</span>` : ''}${k === 'bookings' && S.pending ? html`<span class="cnt" title="ממתינות לאישור">${S.pending}</span>` : ''}</button>`)}</nav>
     <section id="page" aria-live="polite"></section></div>`);
   render();
 }
@@ -394,7 +395,7 @@ function codeModal({ name, apt, phone, code, title = 'קוד אישי חדש' })
 let resFilter = '';
 async function pageResidents(el) {
   S.apts = await A('admin_list_apartments');
-  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1><button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
+  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1>${isOwner() ? html`<button class="btn btn-outline" data-act="verifyall">אימות כל הדיירים</button>` : ''}<button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
     <label class="field"><span class="sr-only">חיפוש</span><input type="search" id="res-q" placeholder="חיפוש לפי מספר דירה, שם או טלפון…" value="${resFilter}"></label>
     <p class="muted small" id="res-count"></p><div id="res-list" class="blist"></div>`);
   const draw = () => {
@@ -404,8 +405,9 @@ async function pageResidents(el) {
     mount($('#res-list'), list.length ? html`${list.map((a) => html`<article class="card apt-card"><h3>דירה ${a.number} ${a.active ? '' : html`<span class="badge cancelled">מושבתת</span>`}${a.is_demo ? html`<span class="badge pending">דוגמה</span>` : ''}
       <span class="muted small" style="font-weight:400;margin-inline-start:auto">${a.bookings_future} עתידיות · ${a.bookings_total} סה"כ</span></h3>
       ${a.notes ? html`<p class="muted small">${a.notes}</p>` : ''}
-      ${a.residents.length ? a.residents.map((r) => html`<div class="res-row"><div class="grow"><b>${r.full_name}</b> ${r.blocked ? html`<span class="badge rejected">חסום להזמנות</span>` : ''}<br><span class="muted small"><span class="ltr">${r.phone || 'ללא טלפון'}</span>${r.email ? html` · <span class="ltr">${r.email}</span>` : ''}${r.last_login_at ? ` · כניסה אחרונה ${fmtDateTimeIL(r.last_login_at)}` : ' · טרם נכנס'}${r.blocked && r.blocked_reason ? ` · ${r.blocked_reason}` : ''}</span></div>
+      ${a.residents.length ? a.residents.map((r) => html`<div class="res-row"><div class="grow"><b>${r.full_name}</b> ${r.blocked ? html`<span class="badge rejected">חסום להזמנות</span>` : ''} ${!('verified' in r) ? '' : r.verified ? html`<span class="badge approved" title="אומת ע&quot;י ${r.verified_by || ''}">✔ מאומת להצבעות</span>` : html`<span class="badge pending">ממתין לאימות להצבעות</span>`}<br><span class="muted small"><span class="ltr">${r.phone || 'ללא טלפון'}</span>${r.email ? html` · <span class="ltr">${r.email}</span>` : ''}${r.last_login_at ? ` · כניסה אחרונה ${fmtDateTimeIL(r.last_login_at)}` : ' · טרם נכנס'}${r.blocked && r.blocked_reason ? ` · ${r.blocked_reason}` : ''}</span></div>
         <button class="btn btn-outline btn-sm" data-act="newcode" data-id="${r.id}" data-name="${r.full_name}" data-apt="${a.number}" data-phone="${r.phone || ''}">קוד חדש</button>
+        ${'verified' in r ? html`<button class="btn ${r.verified ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="verifyres" data-id="${r.id}" data-on="${r.verified ? '0' : '1'}" data-name="${r.full_name}" data-apt="${a.number}">${r.verified ? 'ביטול אימות' : 'אימות לדירה'}</button>` : ''}
         <button class="btn btn-ghost btn-sm" data-act="editres" data-id="${r.id}" data-apt-id="${a.id}">עריכה</button>
         <button class="btn ${r.blocked ? 'btn-outline' : 'btn-danger-outline'} btn-sm" data-act="blockres" data-id="${r.id}" data-apt-id="${a.id}">${r.blocked ? 'שחרור חסימה' : 'חסימה'}</button></div>`) : html`<p class="muted small">אין דיירים רשומים בדירה.</p>`}
       <div class="row-wrap" style="margin-top:.6rem"><button class="btn btn-outline btn-sm" data-act="addres" data-apt-id="${a.id}">+ הוספת דייר</button>
@@ -614,7 +616,8 @@ async function pageBackup(el) {
 }
 
 // ------------------------------------------------------------------ ניתוב אירועים
-const PAGE_FN = { dashboard: pageDashboard, bookings: pageBookings, calendar: pageCalendar, blocks: pageBlocks, residents: pageResidents, rules: pageRules, settings: pageSettings, activity: pageActivity, admins: pageAdmins, backup: pageBackup };
+const PAGE_FN = { dashboard: pageDashboard, bookings: pageBookings, calendar: pageCalendar, blocks: pageBlocks, residents: pageResidents, votes: pageVotes, rules: pageRules, settings: pageSettings, activity: pageActivity, admins: pageAdmins, backup: pageBackup };
+initAdminVotes({ err, S, render: () => render() });
 const findB = (d) => { try { return JSON.parse(d.b); } catch { return null; } };
 
 onActions(document, {
@@ -640,6 +643,17 @@ onActions(document, {
     const reason = block ? await confirmDialog({ title: `חסימת ${r.full_name}`, danger: true, ok: 'חסימה', body: 'הדייר לא יוכל לבצע הזמנות חדשות (הזמנות קיימות לא יבוטלו).', input: { label: 'סיבה (לא חובה)' } }) : '';
     if (reason === null) return;
     try { await A('admin_upsert_resident', { p_id: r.id, p_apartment: a.id, p_full_name: r.full_name, p_phone: r.phone, p_email: r.email, p_blocked: block, p_blocked_reason: reason || null }); toast(block ? 'הדייר נחסם' : 'החסימה הוסרה'); render(); } catch (e) { err(e); }
+  },
+  verifyres: async (d) => {
+    const on = d.on === '1';
+    if (!(await confirmDialog({ title: on ? `אימות ${d.name}` : `ביטול אימות ${d.name}`, ok: on ? 'אימות' : 'ביטול אימות', danger: !on,
+      body: on ? `לאמת ש"${d.name}" אכן מתגורר/ת בדירה ${d.apt}? רק דיירים מאומתים יכולים להצביע, וכל דירה מקבלת קול אחד.` : 'הדייר לא יוכל להצביע עד לאימות מחדש.' }))) return;
+    try { await A('admin_set_resident_verified', { p_id: d.id, p_verified: on }); toast(on ? 'הדייר אומת' : 'האימות בוטל'); render(); } catch (e) { err(e); }
+  },
+  verifyall: async () => {
+    if (!isOwner()) return toast('פעולה זו זמינה למנהל ראשי בלבד', 'err');
+    if (!(await confirmDialog({ title: 'אימות כל הדיירים', ok: 'אימות כולם', body: 'כל הדיירים הרשומים כרגע יסומנו כמאומתים להצבעות. השתמשו בזה רק אם בדקתם שהרשימה נכונה (במיוחד אם קיימת הרשמה עצמית פתוחה).' }))) return;
+    try { const n = await A('admin_verify_all_residents'); toast(`אומתו ${n} דיירים`); render(); } catch (e) { err(e); }
   },
   newcode: async (d) => {
     if (!(await confirmDialog({ title: `קוד חדש ל${d.name}`, ok: 'הפקת קוד', body: 'הקוד הישן יפסיק לעבוד והדייר ינותק מכל המכשירים.' }))) return;

@@ -626,6 +626,357 @@ async function rejects(p, re, msg) {
     await A('admin_update_app_settings', { p: { notify_webhook_url: '', notify_webhook_secret: '' } });
   });
 
+
+  // =========================================================================  מודול ההצבעות
+  console.log('\nמודול הצבעות:');
+  const jer = (ms = 0) => new Date(Date.now() + ms).toLocaleString('sv-SE', { timeZone: 'Asia/Jerusalem' }).slice(0, 16);
+  const HOUR = 3600e3, DAY = 24 * HOUR;
+  const VT = {};   // דירות ודיירים להצבעות
+  const mkApt = async (n) => (await A('admin_upsert_apartment', { p_id: null, p_number: n })).id;
+  const mkRes = async (aptId, n, name) => { const r = await A('admin_upsert_resident', { p_id: null, p_apartment: aptId, p_full_name: name, p_phone: '05044' + n + '000' }); return r; };
+  const tokOf = async (apt, code) => (await R('resident_login', { p_apartment: apt, p_code: code })).token;
+  const poll = async (over = {}, ids = null) => {
+    const base = { title: 'הצבעת בדיקה', description: 'תיאור', poll_type: 'yes_no', closes_at: jer(2 * DAY), eligible: ids || VT.ids,
+                   majority_rule: 'simple', majority_basis: 'valid', min_participation_pct: 0, secret: false, allow_abstain: true };
+    const v = await A('admin_poll_save', { p_id: null, p: { ...base, ...over } });
+    return v;
+  };
+  const pub = (id) => A('admin_poll_publish', { p_id: id });
+  const optId = (v, role) => v.options.find((o) => o.role === role || o.label === role).id;
+  const cast = (tok, pid, ids) => R('vote_cast', { p_token: tok, p_poll: pid, p_options: ids });
+
+  await test('הצבעות: מודול כבוי כברירת מחדל; הפעלה רק ע"י מנהל', async () => {
+    VT.ids = []; VT.tok = {}; VT.codes = {};
+    for (const n of ['701', '702', '703', '704', '705', '706']) {
+      const id = await mkApt(n); VT.ids.push(id); VT.codes[n] = (await mkRes(id, n, 'דייר ' + n)).code; VT.tok[n] = await tokOf(n, VT.codes[n]);
+    }
+    assert.equal((await R('get_public_config')).voting_enabled, false);
+    assert.equal((await R('vote_overview', { p_token: VT.tok['701'] })).enabled, false);
+    await rejects(R('admin_set_voting_enabled', { p_enabled: true }), /permission denied|אין הרשאה/);
+    await rejects(rpc('admin_set_voting_enabled', { p_enabled: true }, { role: 'authenticated', sub: OUTSIDER }), /אין הרשאת מנהל/);
+    const v = await poll({ title: 'כבוי' }); const pv = await pub(v.id);
+    await rejects(cast(VT.tok['701'], pv.id, [optId(pv, 'yes')]), /אינו פעיל/);
+    await A('admin_set_voting_enabled', { p_enabled: true });
+    assert.equal((await R('get_public_config')).voting_enabled, true);
+    await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'בדיקת מערכת' });
+  });
+
+  await test('הצבעות: אימות דירה – דייר שנרשם לבד אינו מצביע עד שמנהל מאמת; החלפת קוד עצמית מבטלת אימות', async () => {
+    const reg = await R('resident_register', { p_apartment: '701', p_name: 'זר', p_phone: '0509998888', p_code: null, p_building_code: null });
+    assert.equal(reg.ok, true);
+    const ov = await R('vote_overview', { p_token: reg.token });
+    assert.equal(ov.verified, false);
+    const v = await poll({ title: 'אימות' }); const pv = await pub(v.id);
+    await rejects(cast(reg.token, pv.id, [optId(pv, 'yes')]), /טרם אומת/);
+    await rejects(R('vote_get', { p_token: reg.token, p_id: pv.id }), /טרם אומת/);
+    const apts = await A('admin_list_apartments');
+    const rid = apts.find((a) => a.number === '701').residents.find((r) => r.full_name === 'זר').id;
+    assert.equal(apts.find((a) => a.number === '701').residents.find((r) => r.full_name === 'דייר 701').verified, true, 'דייר שהוסף ע"י מנהל מאומת');
+    await A('admin_set_resident_verified', { p_id: rid, p_verified: true });
+    assert.equal((await cast(reg.token, pv.id, [optId(pv, 'abstain')])).ok, true);
+    // החלפת קוד עצמית (הרשמה חוזרת עם אותו טלפון) מבטלת אימות
+    await R('resident_register', { p_apartment: '701', p_name: 'זר', p_phone: '0509998888', p_code: null, p_building_code: null });
+    const again = (await A('admin_list_apartments')).find((a) => a.number === '701').residents.find((r) => r.id === rid);
+    assert.equal(again.verified, false);
+    await rejects(R('admin_set_resident_verified', { p_id: rid, p_verified: true }), /permission denied|אין הרשאה/);
+    await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'סיום בדיקה' });
+    await A('admin_set_resident_verified', { p_id: rid, p_verified: false });
+  });
+
+  await test('הצבעות: קול אחד לדירה – שני בני זוג במקביל, והשני רואה הודעה מתאימה', async () => {
+    const id2 = (await A('admin_list_apartments')).find((a) => a.number === '702').id;
+    const sp = await mkRes(id2, '2b', 'בן זוג 702');
+    const tok2 = await tokOf('702', sp.code);
+    const v = await poll({ title: 'מקביליות' }); const pv = await pub(v.id);
+    const yes = optId(pv, 'yes'), no = optId(pv, 'no');
+    const res = await Promise.allSettled([cast(VT.tok['702'], pv.id, [yes]), cast(tok2, pv.id, [no]), cast(VT.tok['702'], pv.id, [yes]), cast(tok2, pv.id, [yes])]);
+    assert.equal(res.filter((x) => x.status === 'fulfilled').length, 1, 'בדיוק קול אחד מתקבל');
+    assert.ok(res.filter((x) => x.status === 'rejected').every((x) => /כבר השתתפה/.test(x.reason.message)));
+    assert.equal(Number((await runSql(`select count(*) from poll_participation where poll_id='${pv.id}'`)).out), 1);
+    assert.equal(Number((await runSql(`select count(*) from poll_ballots where poll_id='${pv.id}'`)).out), 1);
+    await rejects(cast(tok2, pv.id, [yes]), /דירתכם כבר השתתפה בהצבעה/);
+    // כפילות גם ברמת המסד: ניסיון הכנסה ישיר נכשל
+    const dup = await runSql(`insert into poll_participation(poll_id, apartment_id) select poll_id, apartment_id from poll_participation where poll_id='${pv.id}'`);
+    assert.notEqual(dup.code, 0);
+    VT.concurrent = pv.id;
+  });
+
+  await test('הצבעות: דירה לא זכאית, אפשרות מצבע אחר, אפשרויות לא חוקיות', async () => {
+    const v = await poll({ title: 'רק 701-703' }, VT.ids.slice(0, 3)); const pv = await pub(v.id);
+    await rejects(cast(VT.tok['705'], pv.id, [optId(pv, 'yes')]), /אינה ברשימת הדירות הזכאיות/);
+    await rejects(R('vote_get', { p_token: VT.tok['705'], p_id: pv.id }), /אינה זכאית|לא נמצאה/);
+    assert.ok(!(await R('vote_overview', { p_token: VT.tok['705'] })).open.some((c) => c.id === pv.id), 'הצבעה של דירות אחרות אינה מופיעה');
+    const other = await poll({ title: 'אחרת' }); const po = await pub(other.id);
+    await rejects(cast(VT.tok['701'], pv.id, [optId(po, 'yes')]), /אינה שייכת/);
+    await rejects(cast(VT.tok['701'], pv.id, []), /יש לבחור/);
+    await rejects(cast(VT.tok['701'], pv.id, ['not-a-uuid']), /בחירה לא תקינה/);
+    await rejects(cast(VT.tok['701'], pv.id, [optId(pv, 'yes'), optId(pv, 'no')]), /אפשרות אחת בלבד/);
+    await rejects(cast('x'.repeat(40), pv.id, [optId(pv, 'yes')]), /פג תוקף/);
+    await rejects(R('vote_cast', { p_token: null, p_poll: pv.id, p_options: [optId(pv, 'yes')] }), /פג תוקף/);
+    await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'סיום בדיקה' }); await A('admin_poll_cancel', { p_id: po.id, p_reason: 'סיום בדיקה' });
+  });
+
+  await test('הצבעות: אחרי הסגירה אי אפשר להצביע; סגירה מוקדמת דורשת סיבה; סגירה אוטומטית ביומן', async () => {
+    const v = await poll({ title: 'סגירה' }); const pv = await pub(v.id);
+    await rejects(A('admin_poll_close', { p_id: pv.id, p_reason: '' }), /סיבה/);
+    assert.equal((await cast(VT.tok['701'], pv.id, [optId(pv, 'yes')])).ok, true);
+    const cl = await A('admin_poll_close', { p_id: pv.id, p_reason: 'כולם הצביעו כבר' });
+    assert.equal(cl.phase, 'closed'); assert.equal(cl.closed_how, 'early');
+    await rejects(cast(VT.tok['702'], pv.id, [optId(pv, 'yes')]), /הסתיימה/);
+    // ניסיון עקיף – כתיבה ישירה למסד אחרי הסגירה נחסמת בטריגר
+    const hack = await runSql(`insert into poll_participation(poll_id, apartment_id) values ('${pv.id}', '${VT.ids[2]}')`);
+    assert.notEqual(hack.code, 0); assert.match(hack.err, /סגורה/);
+    // סגירה אוטומטית בתום הזמן (מדמים: מקדימים את מועד הפתיחה והסיום)
+    const w = await poll({ title: 'אוטו' }); const pw = await pub(w.id);
+    await runSql(`alter table polls disable trigger polls_guard; update polls set opens_at = now() - interval '2 hours', closes_at = now() - interval '1 hour' where id='${pw.id}'; alter table polls enable trigger polls_guard;`);
+    await rejects(cast(VT.tok['703'], pw.id, [optId(pw, 'yes')]), /הסתיימה/);
+    const g = await A('admin_poll_get', { p_id: pw.id });
+    assert.equal(g.phase, 'closed'); assert.equal(g.closed_how, 'auto'); assert.equal(g.outcome, 'no_majority');
+    const lg = (await runSql(`select count(*) from activity_log where action='poll.auto_close' and entity_id='${pw.id}'`)).out.trim();
+    assert.equal(lg, '1');
+  });
+
+  await test('הצבעות: שינוי הצבעה – אסור כברירת מחדל, מותר כשהוגדר ולא יוצר קול נוסף', async () => {
+    const v = await poll({ title: 'ללא שינוי' }); const pv = await pub(v.id);
+    await cast(VT.tok['701'], pv.id, [optId(pv, 'yes')]);
+    await rejects(cast(VT.tok['701'], pv.id, [optId(pv, 'no')]), /כבר השתתפה/);
+    const w = await poll({ title: 'עם שינוי', allow_change: true }); const pw = await pub(w.id);
+    const my = async () => (await R('vote_get', { p_token: VT.tok['701'], p_id: pw.id })).my;
+    await cast(VT.tok['701'], pw.id, [optId(pw, 'yes')]);
+    assert.deepEqual((await my()).option_ids, [optId(pw, 'yes')]);
+    const c = await cast(VT.tok['701'], pw.id, [optId(pw, 'no')]);
+    assert.equal(c.changed, true);
+    assert.deepEqual((await my()).option_ids, [optId(pw, 'no')]);
+    assert.equal(Number((await runSql(`select count(*) from poll_ballots where poll_id='${pw.id}'`)).out), 1);
+    assert.equal(Number((await runSql(`select count(*) from poll_participation where poll_id='${pw.id}'`)).out), 1);
+    // הצבעה חשאית עם אפשרות שינוי
+    const s = await poll({ title: 'חשאית משתנה', allow_change: true, secret: true }); const ps = await pub(s.id);
+    await cast(VT.tok['702'], ps.id, [optId(ps, 'yes')]);
+    await cast(VT.tok['702'], ps.id, [optId(ps, 'no')]);
+    assert.equal(Number((await runSql(`select count(*) from poll_ballots where poll_id='${ps.id}'`)).out), 1);
+    assert.deepEqual((await R('vote_get', { p_token: VT.tok['702'], p_id: ps.id })).my.option_ids, [optId(ps, 'no')]);
+    await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'סיום בדיקה' }); await A('admin_poll_cancel', { p_id: pw.id, p_reason: 'סיום בדיקה' }); await A('admin_poll_cancel', { p_id: ps.id, p_reason: 'סיום בדיקה' });
+  });
+
+  await test('הצבעות: חישוב רוב ואחוז השתתפות – טבלת מקרים (נמנעים, תיקו, בסיס חישוב)', async () => {
+    // כל מקרה: [כלל, בסיס, מינימום, בעד, נגד, נמנע, זכאיות, צפוי]
+    const cases = [
+      ['simple', 'valid', 0, 3, 2, 0, 5, 'approved'],
+      ['simple', 'valid', 0, 2, 3, 0, 5, 'rejected'],
+      ['simple', 'valid', 0, 2, 2, 1, 5, 'tie'],
+      ['simple', 'valid', 0, 2, 1, 2, 5, 'approved'],        // נמנעים לא נספרים
+      ['simple', 'cast', 0, 2, 1, 2, 5, 'no_majority'],      // נמנעים נספרים בבסיס: 2 מתוך 5 אינו רוב
+      ['simple', 'eligible', 0, 3, 0, 0, 5, 'approved'],     // 3 מתוך 5 זכאיות
+      ['simple', 'eligible', 0, 2, 0, 0, 5, 'no_majority'],
+      ['all_eligible', 'valid', 0, 3, 0, 0, 6, 'no_majority'], // 3 מתוך 6 אינו יותר מ-50%
+      ['all_eligible', 'valid', 0, 4, 1, 0, 6, 'approved'],
+      ['two_thirds', 'valid', 0, 4, 2, 0, 6, 'approved'],    // 4/6 = 66.67%
+      ['two_thirds', 'valid', 0, 3, 2, 0, 6, 'no_majority'],
+      ['three_quarters', 'valid', 0, 3, 1, 0, 6, 'approved'], // 75%
+      ['three_quarters', 'valid', 0, 4, 2, 0, 6, 'no_majority'],
+      ['unanimous', 'valid', 0, 4, 0, 2, 6, 'approved'],     // נמנעים לא פוגעים בפה אחד
+      ['unanimous', 'cast', 0, 4, 0, 2, 6, 'no_majority'],
+      ['unanimous', 'valid', 0, 4, 1, 0, 6, 'no_majority'],
+      ['custom', 'valid', 0, 3, 2, 0, 6, 'no_majority'],     // 60% < 65
+      ['simple', 'valid', 50, 2, 0, 0, 6, 'no_quorum'],      // השתתפות 33% < 50%
+      ['simple', 'valid', 50, 3, 0, 0, 6, 'approved'],       // 50% בדיוק מספיק
+      ['simple', 'valid', 0, 0, 0, 0, 5, 'no_majority'],
+    ];
+    for (const [rule, basis, min, y, n, ab, el, exp] of cases) {
+      const apts = VT.ids.slice(0, el > 6 ? 6 : el);
+      const ids = el <= 6 ? apts : apts;
+      const v = await poll({ title: `חישוב ${rule}/${basis}`, majority_rule: rule, majority_basis: basis, min_participation_pct: min,
+                             majority_custom_pct: rule === 'custom' ? 65 : null }, ids.slice(0, Math.min(el, 6)));
+      // מדמים זכאיות נוספות שלא הצביעו
+      const pv = await pub(v.id); const names = ['701', '702', '703', '704', '705', '706'];
+      let k = 0;
+      for (let i = 0; i < y; i++) await cast(VT.tok[names[k++]], pv.id, [optId(pv, 'yes')]);
+      for (let i = 0; i < n; i++) await cast(VT.tok[names[k++]], pv.id, [optId(pv, 'no')]);
+      for (let i = 0; i < ab; i++) await cast(VT.tok[names[k++]], pv.id, [optId(pv, 'abstain')]);
+      const cl = await A('admin_poll_close', { p_id: pv.id, p_reason: 'סגירת בדיקה' });
+      assert.equal(cl.outcome, exp, `${rule}/${basis} min=${min} ${y}-${n}-${ab} מתוך ${el}`);
+    }
+  });
+
+  await test('הצבעות: סוגים נוספים – בחירה יחידה, בחירה מרובה, סקר, ספקים, תאריך', async () => {
+    const opts = [{ label: 'חברה א', price: 1000, details: 'הצעה', url: 'https://example.com/a' }, { label: 'חברה ב', price: 900 }, { label: 'חברה ג' }];
+    const v = await poll({ title: 'ספקים', poll_type: 'vendor', options: opts }); const pv = await pub(v.id);
+    assert.equal(pv.options.filter((o) => o.role !== 'abstain').length, 3);
+    const A_ = pv.options.find((o) => o.label === 'חברה א').id, B_ = pv.options.find((o) => o.label === 'חברה ב').id;
+    await cast(VT.tok['701'], pv.id, [A_]); await cast(VT.tok['702'], pv.id, [B_]); await cast(VT.tok['703'], pv.id, [B_]);
+    await cast(VT.tok['704'], pv.id, [B_]); await cast(VT.tok['705'], pv.id, [A_]);
+    const cl = await A('admin_poll_close', { p_id: pv.id, p_reason: 'סגירת בדיקה' });
+    assert.equal(cl.outcome, 'approved'); assert.equal(cl.options.find((o) => o.is_winner).label, 'חברה ב');
+    // תיקו בין שתי אפשרויות
+    const t = await poll({ title: 'תיקו', poll_type: 'single', options: [{ label: 'x' }, { label: 'y' }] }); const pt = await pub(t.id);
+    await cast(VT.tok['701'], pt.id, [pt.options[0].id]); await cast(VT.tok['702'], pt.id, [pt.options[1].id]);
+    assert.equal((await A('admin_poll_close', { p_id: pt.id, p_reason: 'סגירת בדיקה' })).outcome, 'tie');
+    // בחירה מרובה וסקר – ללא החלטה
+    const m = await poll({ title: 'מרובה', poll_type: 'multi', options: [{ label: 'א' }, { label: 'ב' }, { label: 'ג' }] }); const pm = await pub(m.id);
+    await cast(VT.tok['701'], pm.id, [pm.options[0].id, pm.options[1].id]);
+    await rejects(cast(VT.tok['702'], pm.id, [pm.options[0].id, pm.options.find((o) => o.role === 'abstain').id]), /נמנע/);
+    await cast(VT.tok['702'], pm.id, [pm.options[1].id]);
+    const cm = await A('admin_poll_close', { p_id: pm.id, p_reason: 'סגירת בדיקה' });
+    assert.equal(cm.outcome, 'survey_done'); assert.equal(cm.is_decision, false);
+    assert.equal(cm.options[1].count, 2); assert.equal(cm.options[0].count, 1);
+    assert.equal(cm.options[1].pct, 100);   // אחוז מהדירות שהשתתפו
+    // בחירת תאריך
+    const dt = await poll({ title: 'אסיפה', poll_type: 'date', category: 'meeting', options: [{ label: '10/1 20:00' }, { label: '12/1 20:30' }] }); const pd = await pub(dt.id);
+    await cast(VT.tok['701'], pd.id, [pd.options[1].id]);
+    assert.equal((await A('admin_poll_close', { p_id: pd.id, p_reason: 'סגירת בדיקה' })).winner_label, '12/1 20:30');
+    await rejects(poll({ title: 'חסר', poll_type: 'single', options: [{ label: 'רק אחת' }] }), /שתי אפשרויות/);
+    await rejects(poll({ title: 'כפול', poll_type: 'single', options: [{ label: 'א' }, { label: 'א' }] }), /כפולות/);
+    await rejects(poll({ title: 'קישור', poll_type: 'single', options: [{ label: 'א', url: 'javascript:alert(1)' }, { label: 'ב' }] }), /קישור לא תקין/);
+    await rejects(poll({ title: 'קישור', attachments: [{ title: 'x', url: 'javascript:alert(1)' }] }), /קישור לא תקין/);
+  });
+
+  await test('הצבעות: חשאיות – אין קישור בין דירה לבחירה, אין חשיפת תוצאות לפני הסיום, אין תוכן ביומן', async () => {
+    const v = await poll({ title: 'חשאית', secret: true }); const pv = await pub(v.id);
+    const yes = optId(pv, 'yes'), no = optId(pv, 'no');
+    await cast(VT.tok['701'], pv.id, [yes]); await cast(VT.tok['702'], pv.id, [no]); await cast(VT.tok['703'], pv.id, [yes]);
+    assert.equal((await runSql(`select count(*) from poll_ballots where poll_id='${pv.id}' and apartment_id is not null`)).out.trim(), '0');
+    const cols = (await runSql(`select column_name from information_schema.columns where table_name in ('poll_ballots','poll_ballot_choices') order by 1`)).out;
+    assert.ok(!/resident|voted_at|created_at|name/.test(cols), 'בקלפי אין עמודות זיהוי או זמן: ' + cols);
+    // הצבעה פעילה: התפלגות מוסתרת, השתתפות גלויה
+    const live = await R('vote_get', { p_token: VT.tok['704'], p_id: pv.id });
+    assert.equal(live.voted_n, 3); assert.equal(live.participation_pct, 50); assert.equal(live.results_visible, false);
+    assert.ok(live.options.every((o) => o.count === undefined), 'אין מספרים לפני הסיום');
+    const adm = await A('admin_poll_get', { p_id: pv.id });
+    assert.ok(adm.options.every((o) => o.count === undefined), 'גם מנהל לא רואה התפלגות לפני הסיום');
+    assert.equal(adm.apartments.filter((a) => a.voted).length, 3);
+    assert.ok(adm.apartments.every((a) => !a.choice), 'אין בחירה לפי דירה בהצבעה חשאית');
+    const cl = await A('admin_poll_close', { p_id: pv.id, p_reason: 'סגירת בדיקה' });
+    assert.equal(cl.options.find((o) => o.role === 'yes').count, 2);
+    assert.ok(cl.apartments.every((a) => !a.choice), 'גם אחרי הסיום אין בחירה לפי דירה');
+    const res = await R('vote_get', { p_token: VT.tok['704'], p_id: pv.id });
+    assert.ok(!JSON.stringify(res).includes('701'), 'מספרי דירות לא מופיעים במסך התוצאות');
+    const log = (await runSql(`select string_agg(details::text, ' ') from activity_log where entity_id='${pv.id}'`)).out;
+    assert.ok(!new RegExp(yes).test(log) && !new RegExp(no).test(log), 'מזהי אפשרויות לא ביומן');
+    // הצבעה גלויה: מנהל רואה בחירה לפי דירה רק לאחר הסיום
+    const o = await poll({ title: 'גלויה' }); const po = await pub(o.id);
+    await cast(VT.tok['701'], po.id, [optId(po, 'yes')]);
+    assert.ok((await A('admin_poll_get', { p_id: po.id })).apartments.every((a) => !a.choice), 'לפני הסיום אין חשיפה');
+    const co = await A('admin_poll_close', { p_id: po.id, p_reason: 'סגירת בדיקה' });
+    assert.equal(co.apartments.find((a) => a.number === '701').choice, 'בעד');
+    assert.ok(!JSON.stringify(await R('vote_get', { p_token: VT.tok['702'], p_id: po.id })).includes('"choice"'), 'לדיירים אין בחירות לפי דירה');
+  });
+
+  await test('הצבעות: חשיפה חיה (כשהוגדר) והתפלגות מוסתרת כברירת מחדל', async () => {
+    const v = await poll({ title: 'חיה', results_reveal: 'live' }); const pv = await pub(v.id);
+    await cast(VT.tok['701'], pv.id, [optId(pv, 'yes')]);
+    const g = await R('vote_get', { p_token: VT.tok['702'], p_id: pv.id });
+    assert.equal(g.results_visible, true); assert.equal(g.options.find((o) => o.role === 'yes').count, 1);
+    await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'סיום בדיקה' });
+  });
+
+  await test('הצבעות: מניעת שינוי – שאלה/אפשרויות/זכאות/כללים נעולים לאחר פתיחה; תוצאה וקלפיות אינן ניתנות לעריכה', async () => {
+    const v = await poll({ title: 'נעילה' }); const pv = await pub(v.id);
+    await rejects(A('admin_poll_save', { p_id: pv.id, p: { title: 'שונה', closes_at: jer(DAY), eligible: VT.ids } }), /לא ניתן לערוך הצבעה שנפתחה/);
+    for (const sql of [`update polls set title='x' where id='${pv.id}'`, `update polls set majority_rule='unanimous' where id='${pv.id}'`,
+                       `update polls set secret = not secret where id='${pv.id}'`, `delete from poll_options where poll_id='${pv.id}'`,
+                       `delete from poll_eligible where poll_id='${pv.id}'`, `delete from polls where id='${pv.id}'`]) {
+      const r = await runSql(sql); assert.notEqual(r.code, 0, sql);
+    }
+    await cast(VT.tok['703'], pv.id, [optId(pv, 'yes')]);
+    const cl = await A('admin_poll_close', { p_id: pv.id, p_reason: 'סגירת בדיקה' });
+    for (const sql of [`update polls set outcome='rejected' where id='${pv.id}'`, `update polls set status='published' where id='${pv.id}'`,
+                       `update polls set closes_at = closes_at + interval '1 day' where id='${pv.id}'`,
+                       `update poll_ballot_choices set option_id = (select id from poll_options where poll_id='${pv.id}' and role='no')`,
+                       `delete from poll_ballot_choices`, `delete from poll_ballots where poll_id='${pv.id}'`, `delete from poll_participation where poll_id='${pv.id}'`]) {
+      const r = await runSql(sql); assert.notEqual(r.code, 0, sql);
+    }
+    await rejects(A('admin_poll_extend', { p_id: pv.id, p_closes_at: jer(5 * DAY), p_reason: 'ניסיון' }), /עדיין פתוחה/);
+    await rejects(A('admin_poll_cancel', { p_id: pv.id, p_reason: 'ניסיון ביטול' }), /לא נסגרה|טרם נסגרה/);
+    await rejects(A('admin_poll_delete_draft', { p_id: pv.id }), /טיוטה בלבד/);
+    // אין ל-API שום דרך להצביע בשם דירה אחרת או להכניס קול כמנהל
+    // הרשאות: דיירים אינם מגיעים לטבלאות ולפונקציות ניהול
+    for (const fn of ['admin_poll_list', 'admin_poll_dashboard']) await rejects(R(fn, {}), /permission denied|אין הרשאה/);
+    await rejects(R('_poll_finalize', { p_id: pv.id, p_how: 'auto', p_actor: 'x' }), /permission denied|אין הרשאה/);
+    await rejects(R('_poll_sync', {}), /permission denied|אין הרשאה/);
+    const direct = await runSql(`set role anon; select * from poll_ballots`); assert.notEqual(direct.code, 0);
+    const direct2 = await runSql(`set role authenticated; select * from poll_participation`); assert.notEqual(direct2.code, 0);
+    assert.equal(cl.outcome, 'approved');
+  });
+
+  await test('הצבעות: טיוטה, תזמון, שכפול, הארכה, ביטול, אימות סופי של הוועד, מחיקת דירה', async () => {
+    const d = await poll({ title: 'טיוטה', opens_at: jer(DAY), closes_at: jer(3 * DAY) });
+    assert.equal(d.phase, 'draft'); assert.equal(d.editable, true);
+    const ed = await A('admin_poll_save', { p_id: d.id, p: { title: 'טיוטה ערוכה', closes_at: jer(3 * DAY), opens_at: jer(DAY), eligible: VT.ids } });
+    assert.equal(ed.title, 'טיוטה ערוכה');
+    assert.equal((await R('vote_overview', { p_token: VT.tok['701'] })).open.some((c) => c.id === d.id), false, 'טיוטה אינה גלויה לדיירים');
+    const sch = await pub(d.id); assert.equal(sch.phase, 'scheduled');
+    await rejects(cast(VT.tok['701'], sch.id, [optId(sch, 'yes')]), /טרם נפתחה/);
+    assert.equal((await R('vote_overview', { p_token: VT.tok['701'] })).open.some((c) => c.id === d.id), false, 'מתוזמנת אינה גלויה');
+    const e2 = await A('admin_poll_save', { p_id: sch.id, p: { title: 'מתוזמנת ערוכה', closes_at: jer(4 * DAY), opens_at: jer(DAY), eligible: VT.ids } });
+    assert.equal(e2.title, 'מתוזמנת ערוכה', 'מתוזמנת שטרם נפתחה ניתנת לעריכה');
+    const dup = await A('admin_poll_duplicate', { p_id: sch.id }); assert.equal(dup.status, 'draft'); assert.match(dup.title, /^העתק/);
+    await A('admin_poll_delete_draft', { p_id: dup.id });
+    await rejects(A('admin_poll_save', { p_id: null, p: { title: 'a' } }), /כותרת/);
+    await rejects(A('admin_poll_save', { p_id: null, p: { title: 'כותרת', closes_at: jer(DAY), opens_at: jer(2 * DAY) } }), /אחרי מועד הפתיחה/);
+    await rejects(A('admin_poll_publish', { p_id: (await poll({ title: 'בלי תאריך', closes_at: null })).id }), /מועד סיום/);
+    // הארכה
+    const v = await poll({ title: 'להארכה', closes_at: jer(DAY) }); const pv = await pub(v.id);
+    await rejects(A('admin_poll_extend', { p_id: pv.id, p_closes_at: jer(2 * DAY), p_reason: '' }), /סיבה/);
+    await rejects(A('admin_poll_extend', { p_id: pv.id, p_closes_at: jer(HOUR), p_reason: 'סיבה טובה' }), /מאוחר/);
+    const ex = await A('admin_poll_extend', { p_id: pv.id, p_closes_at: jer(2 * DAY), p_reason: 'רוב הדיירים טרם הצביעו' });
+    assert.equal(ex.extended_count, 1); assert.ok(new Date(ex.closes_at) > new Date(ex.original_closes_at));
+    // ביטול דורש הסבר ושומר את הרשומה בארכיון
+    await cast(VT.tok['701'], pv.id, [optId(pv, 'yes')]);
+    await rejects(A('admin_poll_cancel', { p_id: pv.id, p_reason: 'ab' }), /הסבר/);
+    const cn = await A('admin_poll_cancel', { p_id: pv.id, p_reason: 'נפל פגם בניסוח השאלה' });
+    assert.equal(cn.outcome, 'cancelled');
+    const res = await R('vote_get', { p_token: VT.tok['701'], p_id: pv.id });
+    assert.equal(res.cancel_reason, 'נפל פגם בניסוח השאלה'); assert.equal(res.results_visible, false);
+    assert.equal(Number((await runSql(`select count(*) from poll_participation where poll_id='${pv.id}'`)).out), 1, 'קולות שנקלטו נשמרים בארכיון');
+    // אימות סופי של הוועד
+    const f = await poll({ title: 'אימות סופי', require_final: true }); const pf = await pub(f.id);
+    await cast(VT.tok['701'], pf.id, [optId(pf, 'yes')]); await cast(VT.tok['702'], pf.id, [optId(pf, 'yes')]);
+    await runSql(`alter table polls disable trigger polls_guard; update polls set opens_at = now() - interval '2 hours', closes_at = now() - interval '1 hour' where id='${pf.id}'; alter table polls enable trigger polls_guard;`);
+    const pend = await R('vote_get', { p_token: VT.tok['703'], p_id: pf.id });
+    assert.equal(pend.outcome, 'pending_final'); assert.equal(pend.outcome_label, 'ממתין לאימות סופי של הוועד');
+    await rejects(cast(VT.tok['703'], pf.id, [optId(pf, 'yes')]), /הסתיימה/);
+    const fin = await A('admin_poll_finalize', { p_id: pf.id, p_note: 'אושר בישיבת ועד' });
+    assert.equal(fin.outcome, 'approved'); assert.equal(fin.outcome_label, 'ההצעה אושרה');
+    // מעקב ביצוע החלטה
+    await rejects(A('admin_poll_set_exec', { p_id: pf.id, p_status: 'weird', p_note: '' }), /סטטוס/);
+    const ex2 = await A('admin_poll_set_exec', { p_id: pf.id, p_status: 'in_progress', p_note: 'נשלחה הזמנה לספק', p_est_date: '2027-02-01', p_docs: [{ title: 'הצעת מחיר', url: 'https://example.com/q.pdf' }] });
+    assert.equal(ex2.exec.status, 'in_progress'); assert.equal(ex2.exec.updates.length, 1);
+    const ov = await R('vote_overview', { p_token: VT.tok['703'] });
+    assert.ok(ov.decisions.some((c) => c.id === pf.id && c.exec.status === 'in_progress'));
+    assert.ok(ov.history.some((c) => c.id === pf.id) && ov.history.some((c) => c.id === pv.id));
+    const dash = await A('admin_poll_dashboard', {});
+    assert.ok(dash.approved_open >= 1 && dash.finished >= 1);
+    // דירה שהשתתפה בהצבעה אינה ניתנת למחיקה
+    await rejects(A('admin_delete_apartment', { p_id: VT.ids[0] }), /השתתפה בהצבעה|הוגדרה כזכאית|הזמנות/);
+  });
+
+  await test('הצבעות: מונה הצבעות ממתינות, מיון (ממתינות ראשונות) והצבעות שלי', async () => {
+    const base = await R('vote_pending_count', { p_token: VT.tok['706'] });
+    const a1 = await pub((await poll({ title: 'ממתינה א', closes_at: jer(5 * DAY) })).id);
+    const a2 = await pub((await poll({ title: 'ממתינה ב', closes_at: jer(1 * DAY) })).id);
+    assert.equal(await R('vote_pending_count', { p_token: VT.tok['706'] }), base + 2);
+    await cast(VT.tok['706'], a2.id, [optId(a2, 'yes')]);
+    assert.equal(await R('vote_pending_count', { p_token: VT.tok['706'] }), base + 1);
+    const ov = await R('vote_overview', { p_token: VT.tok['706'] });
+    assert.equal(ov.pending, base + 1);
+    const idx = (id) => ov.open.findIndex((c) => c.id === id);
+    assert.ok(idx(a1.id) < idx(a2.id), 'ממתינה לפני שהצבעתי');
+    assert.ok(ov.mine.some((c) => c.id === a2.id && c.my.voted));
+    assert.equal(await R('vote_pending_count', { p_token: 'zzzzzzzzzzzzzzzzzzzzzzzz' }), 0);
+  });
+
+  await test('הצבעות: גיבוי ושחזור כוללים הצבעות, ללא מחיקת נתונים', async () => {
+    const before = Number((await runSql(`select count(*) from polls`)).out);
+    const ballots = Number((await runSql(`select count(*) from poll_ballots`)).out);
+    const bak = await A('admin_export_backup');
+    assert.ok(bak.tables.polls.length === before && bak.tables.poll_ballots.length === ballots);
+    assert.ok(!JSON.stringify(bak).includes('"secret":"'), 'מפתח ה-HMAC אינו בגיבוי');
+    const c = await A('admin_restore_backup', { p: bak });
+    assert.equal(c.polls, before); assert.equal(c.poll_ballots, ballots);
+    assert.equal(Number((await runSql(`select count(*) from polls`)).out), before);
+    assert.equal((await R('get_public_config')).voting_enabled, true);
+  });
+
   console.log(`\nסיכום: ${passed} עברו, ${failed} נכשלו`);
   if (failed) { for (const [n, e] of failures) console.log('\n✘', n, '\n', e.stack || e); process.exit(1); }
 })().catch((e) => { console.error(e); process.exit(1); });

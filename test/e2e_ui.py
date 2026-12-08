@@ -1,5 +1,5 @@
 """בדיקת קצה-לקצה בדפדפן אמיתי: דיירים + מנהל (דורש dev-server על 8787 ו-DB n12ui נקי)."""
-import re, sys, json, time
+import re, sys, json, time, subprocess
 from playwright.sync_api import sync_playwright, expect
 BASE='http://localhost:8787/'
 fails=[]; passed=0
@@ -129,6 +129,81 @@ with sync_playwright() as p:
     check('כניסה עם הקוד שהופק', '501' in r10.inner_text('#userchip'))
     check('ללא שגיאות JS בהרשמה', not r9.logs and not r10.logs, str(r9.logs+r10.logs))
     c9.close(); c10.close()
+
+    print('\nהצבעות (BETA)')
+    subprocess.run(['runuser','-u','postgres','--','psql','-q','-d','n12ui','-c',"update apartments set is_demo=false where number in ('901','902','903')"],check=True)  # דירות דוגמה מוחרגות מהצבעות
+    # מנהל: אימות דיירים 901/902, הפעלת המודול ויצירת הצבעה דרך הממשק
+    ad.evaluate("location.hash='#/residents'"); ad.wait_for_selector('.apt-card')
+    check('דיירי הדוגמה ממתינים לאימות להצבעות', ad.locator('.badge.pending', has_text='ממתין לאימות').count()>0)
+    for apt in ('901','902'):
+        card=ad.locator('.apt-card', has_text=f'דירה {apt}').first
+        card.locator('[data-act=verifyres]').first.click(); ad.click('.modal [data-yes]'); ad.wait_for_timeout(500)
+    ad.wait_for_selector('.badge.approved:has-text("מאומת להצבעות")'); check('אימות דייר מוצג במסך הדיירים', ad.locator('.badge.approved:has-text("מאומת להצבעות")').count()>=2)
+    ad.evaluate("location.hash='#/votes'"); ad.wait_for_selector('[data-act=a-toggle]')
+    check('המודול כבוי כברירת מחדל', 'כבוי' in ad.inner_text('#page'))
+    # דייר לא רואה תפריט הצבעות כשהמודול כבוי
+    r1.reload(); r1.wait_for_selector('.userchip .pill'); r1.wait_for_timeout(400)
+    check('כשהמודול כבוי אין "הצבעות" בתפריט', 'הצבעות' not in r1.inner_text('#bottomnav'))
+    ad.click('[data-act=a-toggle]'); ad.click('.modal [data-yes]'); ad.wait_for_selector('.notice.warn:has-text("מודול ההצבעות כבוי")', state='detached')
+    ad.click('[data-act=a-new]'); ad.wait_for_selector('#pf')
+    ad.fill('input[name=title]','התקנת מצלמות אבטחה בלובי'); ad.fill('textarea[name=description]','התקנת 4 מצלמות במבואה ובחניון'); ad.fill('textarea[name=background]','רקע מפורט על ההצעה')
+    ad.fill('input[name=total_expense]','12000'); ad.fill('input[name=cost_per_apt]','400'); ad.select_option('select[name=majority_rule]','two_thirds')
+    ad.click('[data-act=a-add-att]'); ad.fill('#pf-atts [data-f=title]','הצעת מחיר'); ad.fill('#pf-atts [data-f=url]','https://example.com/q.pdf')
+    check('תצוגת הכלל בטופס', 'שני שלישים' in ad.inner_text('#pf-rule-preview'))
+    ad.click('[data-after=publish]'); ad.wait_for_selector('.modal [data-yes]'); ad.click('.modal [data-yes]'); ad.wait_for_selector('.vhead')
+    check('ההצבעה פורסמה ונפתחה', 'פתוחה להצבעה' in ad.inner_text('.vhead'))
+    poll_id=ad.evaluate("document.querySelector('[data-act=a-wa]') && document.querySelector('[data-act=a-wa]').dataset.id")
+    ad.click('[data-act=a-wa]'); ad.wait_for_selector('#wa-t'); wa=ad.input_value('#wa-t')
+    check('נוסח וואטסאפ לפי התבנית', 'נפתחה הצבעה חדשה בנושא התקנת מצלמות אבטחה בלובי' in wa and '#/vote/'+poll_id in wa and 'לכל דירה קול אחד בלבד' in wa, wa)
+    check('כפתור וואטסאפ הוא קישור wa.me', 'wa.me' in ad.get_attribute('#wa-go','href')); ad.click('.modal [data-close] >> nth=-1')
+    # דייר 901 רואה תפריט, מונה, ומצביע
+    r1.reload(); r1.wait_for_selector('#bottomnav button:has-text("הצבעות")')
+    r1.wait_for_selector('#bottomnav .vcount')
+    check('תפריט "הצבעות" עם BETA ומונה', 'BETA' in r1.inner_text('#bottomnav') and r1.locator('#bottomnav .vcount').count()==1 and r1.inner_text('#bottomnav .vcount').strip()=='1')
+    r1.click('#bottomnav button:has-text("הצבעות")'); r1.wait_for_selector('.vcard')
+    check('כרטיס הצבעה פתוחה: סטטוס וטרם הצבעתם', 'פתוחה להצבעה' in r1.inner_text('.vcard') and 'טרם הצבעתם' in r1.inner_text('.vcard'))
+    check('ארבע קטגוריות', r1.locator('.vtabs button').count()==4)
+    r1.screenshot(path='/tmp/votes_list_mobile.png')
+    r1.click('.vcard'); r1.wait_for_selector('#vote-form')
+    check('מסך הצבעה: קבצים, רוב נדרש, חשאיות', 'הצעת מחיר' in r1.inner_text('#view') and 'שני שלישים' in r1.inner_text('#view') and 'גלויה לוועד' in r1.inner_text('#view'))
+    r1.click('#vote-form button[type=submit]'); r1.wait_for_selector('#vote-err:not(.hidden)'); check('שליחה בלי בחירה נחסמת', 'לבחור' in r1.inner_text('#vote-err'))
+    r1.check('input[name=opt][data-role=yes]'); r1.click('#vote-form button[type=submit]'); r1.wait_for_selector('.modal-sm [data-yes]')
+    check('דיאלוג אישור עם מספר הדירה', 'הצבעתך תירשם עבור דירה מספר 901. האם אתה בטוח שברצונך לשלוח את הצבעתך?' in r1.inner_text('.modal-sm'))
+    r1.click('.modal-sm [data-yes]'); r1.wait_for_selector('.modal-sm:has-text("נקלטה בהצלחה")')
+    check('הודעת הצלחה ברורה', 'הצבעתך נקלטה בהצלחה עבור דירה 901' in r1.inner_text('.modal-sm'))
+    r1.click('.modal-sm [data-close]'); r1.wait_for_selector('.notice.ok-n')
+    check('אחרי ההצבעה: הדירה כבר השתתפה, אין טופס, אין התפלגות', 'כבר השתתפה' in r1.inner_text('.notice.ok-n') and r1.locator('#vote-form').count()==0 and r1.locator('.vbar').count()==0)
+    check('המונה אפס אחרי ההצבעה', r1.locator('#bottomnav .vcount').count()==0)
+    # דייר 902 מצביע נגד; מצב עדכני בלי חשיפת התפלגות
+    c5,r5=newctx(); r5.goto(BASE); r5.wait_for_selector('.cal button.day'); resident_login(r5,'902','123456'); r5.wait_for_selector('.userchip .pill')
+    r5.goto(BASE+'#/vote/'+poll_id); r5.wait_for_selector('#vote-form')
+    check('קישור ישיר מוביל להצבעה', 'התקנת מצלמות' in r5.inner_text('h1'))
+    check('השתתפות גלויה, התפלגות מוסתרת', '1 מתוך' in r5.inner_text('#view') and r5.locator('.vbar').count()==0)
+    r5.check('input[name=opt][data-role=no]'); r5.click('#vote-form button[type=submit]'); r5.click('.modal-sm [data-yes]'); r5.wait_for_selector('.modal-sm:has-text("נקלטה")'); r5.click('.modal-sm [data-close]')
+    # קישור ישיר ללא כניסה: מבקש כניסה ואז מגיע להצבעה
+    c6,r6=newctx(); r6.goto(BASE+'#/vote/'+poll_id); r6.wait_for_selector('[data-act=v-login]'); r6.click('[data-act=v-login]')
+    r6.fill('#lg-apt','903'); r6.fill('#lg-code','123456'); r6.click('#login-form [type=submit]'); r6.wait_for_selector('#view .card.center h1:has-text("ההצבעה לא זמינה")')
+    check('דייר לא מאומת (903) לא יכול להצביע', 'טרם אומת' in r6.inner_text('#view'), r6.inner_text('#view')[:200])
+    # מנהל: סגירה מוקדמת עם סיבה
+    ad.reload(); ad.wait_for_selector('.admin-shell'); ad.evaluate("location.hash='#/votes'"); ad.wait_for_selector('.vcard'); ad.click('.vcard'); ad.wait_for_selector('[data-act=a-close]')
+    check('מנהל רואה השתתפות ורשימת דירות שלא הצביעו', '2 מתוך' in ad.inner_text('#page') and 'טרם הצביעו' in ad.inner_text('#page'))
+    check('מנהל אינו רואה התפלגות בזמן הצבעה פעילה', ad.locator('#page .vbar').count()==0)
+    ad.click('[data-act=a-close]'); ad.fill('#cd-input','כל הדיירים הפעילים הצביעו'); ad.click('.modal-sm [data-yes]'); ad.wait_for_selector('.vres')
+    check('אחרי סגירה: תוצאות, תיקו (1-1), פירוט', 'תיקו' in ad.inner_text('.vres') and ad.locator('.vbar').count()>=2 and ad.locator('.donut').count()==1)
+    ad.screenshot(path='/tmp/votes_admin_results.png', full_page=True)
+    with ad.expect_download() as dl: ad.click('[data-act=a-csv]')
+    vcsv=open(dl.value.path(),encoding='utf-8').read(); check('ייצוא CSV של ההצבעה', vcsv.startswith('﻿') and 'התקנת מצלמות' in vcsv and 'בעד' in vcsv)
+    ad.click('[data-act=a-print]'); ad.wait_for_selector('#rp-print'); check('דוח להדפסה', 'הרוב הנדרש' in ad.inner_text('.modal-lg')); ad.click('.modal-lg [data-close] >> nth=-1')
+    # דייר: התוצאות מופיעות בהיסטוריה, בלי שמות/דירות
+    r1.goto(BASE+'#/vote/'+poll_id); r1.reload(); r1.wait_for_selector('.vres')
+    rt=r1.inner_text('.vres'); check('מסך תוצאות לדייר: סטטוס והתפלגות בלי מזהי דירות', 'תיקו' in rt and '901' not in rt and '902' not in rt)
+    r1.screenshot(path='/tmp/votes_results_mobile.png', full_page=True)
+    r1.goto(BASE+'#/votes'); r1.wait_for_selector('.vtabs'); r1.click('[data-act=v-tab][data-tab=history]'); r1.wait_for_selector('.vfilters')
+    check('היסטוריה עם סינון', r1.locator('.vcard').count()==1); r1.fill('#vf-q','לא קיים'); r1.wait_for_timeout(200); check('חיפוש בהיסטוריה מסנן', r1.locator('.vcard').count()==0)
+    # הזמנות עדיין עובדות ללא תלות במודול
+    r1.goto(BASE); r1.wait_for_selector('.cal button.day'); r1.wait_for_timeout(1200); check('לוח השנה והזמנות ממשיכים לעבוד', r1.locator('.day.free').count()>0 and r1.locator('.day.booked, .day.past').count()>0)
+    check('ללא שגיאות JS בהצבעות', not [l for pg in (r1,r5,r6,ad) for l in pg.logs if 'Failed to load resource' not in l and '401' not in l and '403' not in l], str([pg.logs for pg in (r1,r5,r6,ad)])[:300])
+    c5.close(); c6.close()
 
     errs=[l for pg in (r1,ad) for l in pg.logs if 'Failed to load resource' not in l]
     check('אין שגיאות JavaScript בקונסול', not errs, str(errs[:3]))

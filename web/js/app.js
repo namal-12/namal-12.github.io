@@ -15,9 +15,24 @@ const ls = {
 
 const S = {
   cfg: null, f: null, view: 'calendar', y: 0, m: 0, cal: {}, calLoading: false,
-  token: ls.get(TOKEN_KEY), me: null, my: null, rules: null, afterLogin: null,
+  token: ls.get(TOKEN_KEY), me: null, my: null, rules: null, afterLogin: null, votePending: 0,
 };
 const view = $('#view');
+
+// מודול ההצבעות (BETA) נטען רק כשהוא פעיל
+let VM = null;
+async function votes() {
+  if (!VM) {
+    VM = await import('./votes.js?v=20261208a');
+    VM.initVotes({ S, view, authed: (fn, a) => authed(fn, a), fail: (e) => fail(e), openLogin: () => openLogin(), renderChrome: () => renderChrome(), route: () => route() });
+  }
+  return VM;
+}
+const votingOn = () => !!(S.cfg && S.cfg.voting_enabled);
+async function refreshVoteBadge() {
+  if (!votingOn()) { S.votePending = 0; return; }
+  try { const m = await votes(); const before = S.votePending; await m.refreshPending(); if (before !== S.votePending) renderChrome(); } catch { /* ignore */ }
+}
 
 // ------------------------------------------------------------------ גישה לשרת
 async function api(fn, args) {
@@ -62,11 +77,16 @@ async function init() {
 
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
-  S.view = ['mine', 'rules'].includes(h) ? h : 'calendar';
+  const vm = /^vote\/([0-9a-fA-F-]{36})$/.exec(h);
+  S.view = vm ? 'vote' : ['mine', 'rules', 'votes'].includes(h) ? h : 'calendar';
+  if (S.view !== 'vote' && S.view !== 'votes' && VM) VM.stopTimers();
   renderChrome();
   if (S.view === 'calendar') showCalendar();
   else if (S.view === 'mine') showMine();
+  else if (S.view === 'votes') votes().then((m) => m.showVotesHome()).catch(fail);
+  else if (S.view === 'vote') votes().then((m) => m.showVote(vm[1])).catch(fail);
   else showRules();
+  if (S.view !== 'votes' && S.view !== 'vote') refreshVoteBadge();
 }
 window.addEventListener('hashchange', route);
 
@@ -76,18 +96,24 @@ const ICONS = {
   list: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></svg>',
   book: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5zM4 5.5v16M9 8h7"/></svg>',
 };
-const NAV = [['calendar', 'לוח שנה', ICONS.cal, '#/'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'], ['rules', 'תקנון', ICONS.book, '#/rules']];
+ICONS.ballot = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="18" height="9" rx="2"/><path d="M7 12V8.5L12 4l5 4.5V12M9.5 16.5l1.5 1.5 3.5-3.5"/></svg>';
+const NAV_BASE = [['calendar', 'לוח שנה', ICONS.cal, '#/'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'], ['rules', 'תקנון', ICONS.book, '#/rules']];
+const navItems = () => (votingOn() ? [...NAV_BASE.slice(0, 2), ['votes', 'הצבעות', ICONS.ballot, '#/votes'], NAV_BASE[2]] : NAV_BASE);
+const navLabel = (k, l) => (k === 'votes'
+  ? html`${l}<span class="beta">BETA</span>${S.votePending ? html`<span class="vcount" title="הצבעות שממתינות לדירה שלכם">${S.votePending}</span>` : ''}` : l);
 
 function renderChrome() {
   const cfg = S.cfg || {};
-  mount($('#desknav'), html`${NAV.map(([k, l, , h]) => html`<a href="${h}" ${S.view === k ? raw('aria-current="page"') : ''}>${l}</a>`)}`);
-  mount($('#bottomnav'), html`${NAV.map(([k, l, ic, h]) => html`<button data-act="nav" data-h="${h}" ${S.view === k ? raw('aria-current="page"') : ''}>${raw(ic)}<span>${l}</span></button>`)}`);
+  const nav = navItems(), cur = S.view === 'vote' ? 'votes' : S.view;
+  mount($('#desknav'), html`${nav.map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}`);
+  $('#bottomnav').style.setProperty('--cols', nav.length);
+  mount($('#bottomnav'), html`${nav.map(([k, l, ic, h]) => html`<button data-act="nav" data-h="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${raw(ic)}<span>${navLabel(k, l)}</span></button>`)}`);
   mount($('#userchip'), S.me
     ? html`<span class="pill">דירה ${S.me.apartment}</span><button class="btn btn-ghost btn-sm" data-act="logout">יציאה</button>`
     : html`<button class="btn btn-primary btn-sm" data-act="login">כניסת דיירים</button>`);
   mount($('#announce'), cfg.announcement ? html`<div class="announce"><div class="wrap"><span aria-hidden="true">📢</span><span>${cfg.announcement}</span></div></div>` : '');
   mount($('#footer'), html`${cfg.contact_info ? html`<p>${cfg.contact_info}</p>` : ''}<p>${cfg.building_name || 'נמל 12'} · מערכת הזמנת חדר דיירים</p>`);
-  document.title = S.view === 'mine' ? 'ההזמנות שלי | נמל 12' : S.view === 'rules' ? 'תקנון | נמל 12' : 'נמל 12 | חדר דיירים';
+  document.title = S.view === 'votes' || S.view === 'vote' ? 'הצבעות | נמל 12' : S.view === 'mine' ? 'ההזמנות שלי | נמל 12' : S.view === 'rules' ? 'תקנון | נמל 12' : 'נמל 12 | חדר דיירים';
 }
 
 // ------------------------------------------------------------------ לוח שנה
