@@ -371,6 +371,14 @@ async function rejects(p, re, msg) {
     assert.equal(up.payment_status, 'paid'); assert.equal(up.start_min, 620);
     await rejects(A('admin_create_booking', { p_data: { facility_id: F, apartment_id: ap.id, full_name: 'שם', phone: '0501234567', event_date: d(80), start_min: 700, end_min: 800, event_type: 'בדיקה', guests: 3 } }), /תפוס/);
   });
+  await test('מנהל יוצר הזמנה בשם כל דייר/דירה: בלי טלפון, דירה חדשה שנוצרת אוטומטית', async () => {
+    const ap = await A('admin_upsert_apartment', { p_id: null, p_number: '91' });
+    const nb = await A('admin_create_booking', { p_data: { facility_id: F, apartment_id: ap.id, full_name: 'אורחת חיצונית', phone: '', event_date: d(83), start_min: 600, end_min: 700, event_type: 'אירוע', guests: 5 } });
+    assert.equal(nb.apt_number, '91'); assert.equal(nb.full_name, 'אורחת חיצונית');
+    assert.equal((await runSql(`select phone from bookings where id='${nb.id}'`)).out.trim(), '');
+    await A('admin_set_booking_status', { p_id: nb.id, p_status: 'cancelled', p_note: 'בדיקה' });
+    await rejects(A('admin_create_booking', { p_data: { facility_id: F, apartment_id: ap.id, full_name: 'א', phone: '', event_date: d(83), start_min: 600, end_min: 700, event_type: 'אירוע', guests: 5 } }), /שם מלא/);
+  });
   await test('תשלום ופיקדון נרשמים מההגדרות בעת הזמנה', async () => {
     await setF({ payment_required: true, fee_amount: 200, deposit_amount: 300, payment_instructions: 'ביט 050-0000000' });
     const r = await book(t3, { date: d(85), s: 600, e: 720 });

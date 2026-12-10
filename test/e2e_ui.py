@@ -81,6 +81,12 @@ with sync_playwright() as p:
     # מנהל חוסם את הזמנה מחדש יום אחר
     r1.evaluate("location.hash='#/'"); r1.reload(); r1.wait_for_selector('.cal button.day.free')
     check('אחרי אישור היום מוצג תפוס (אדום) לכולם', r1.locator(f'[data-date="{target}"].booked').count()==1)
+    # מנהל: הזמנה חדשה לדירה שאינה קיימת, בלי טלפון, עם שם חופשי
+    ad.evaluate("location.hash='#/bookings'"); ad.wait_for_selector('[data-act=newbooking]'); ad.click('[data-act=newbooking]'); ad.wait_for_selector('#nb')
+    ad.fill('#nb [name=apt_number]','990'); ad.fill('#nb [name=full_name]','אורח בדיקה'); ad.fill('#nb [name=event_date]',[x for x in [r1.locator('.day.free').nth(i).get_attribute('data-date') for i in range(r1.locator('.day.free').count())] if x>target][-1])
+    check('דירה חדשה מסומנת כנוצרת אוטומטית', 'תיווצר אוטומטית' in ad.inner_text('#nb-apt-hint'))
+    ad.click('#nb-save'); ad.wait_for_timeout(1200)
+    check('מנהל יצר הזמנה לדירה חדשה בלי טלפון', 'ההזמנה נוצרה' in ad.inner_text('#toasts'))
     # חסימת תאריך ע"י מנהל
     ad.evaluate("location.hash='#/blocks'"); ad.wait_for_selector('#bf1')
     bd=[d for d in [r1.locator('.day.free').nth(i).get_attribute('data-date') for i in range(r1.locator('.day.free').count())] if d>target][0]

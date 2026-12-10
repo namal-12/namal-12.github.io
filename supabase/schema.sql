@@ -954,7 +954,7 @@ begin
   v_notes := nullif(btrim(coalesce(p_data->>'notes', '')), '');
   v_status := coalesce(nullif(p_data->>'status', ''), 'approved');
   if v_status not in ('approved','pending') then raise exception 'סטטוס התחלתי לא תקין'; end if;
-  perform _validate_fields(v_name, v_phone, v_type, v_notes);
+  perform _validate_fields(v_name, case when v_phone = '' then '0500000000' else v_phone end, v_type, v_notes); -- טלפון אינו חובה בהזמנה שנוצרת ע"י הוועד
   perform _validate_slot(f, v_date, v_s, v_e, v_guests, ap.id, null, false);
   v_full := f.booking_mode in ('full_day','both') and v_s = f.open_min and v_e = f.close_min;
 

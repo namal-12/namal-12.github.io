@@ -247,17 +247,18 @@ const afterChange = () => { render(); refreshPending(); };
 // ----- הזמנה חדשה ע"י הוועד
 async function newBookingModal(date) {
   let apts; try { apts = await A('admin_list_apartments'); } catch (e) { return err(e); }
-  apts = apts.filter((a) => a.active);
   const f = S.fac;
   const m = openModal(html`<div class="modal-head"><h2>הזמנה חדשה (בשם דייר)</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="nb" novalidate><div class="modal-body">
       <div class="form-error hidden" id="nb-err" role="alert"></div>
       <div class="notice">הזמנה שנוצרת ע"י הוועד אינה כפופה למכסות, שעות פעילות ומגבלות מראש – רק לכפילויות וחסימות.</div>
       <div class="grid2">
-        <label class="field"><span>דירה</span><select name="apartment_id" required><option value="">בחרו דירה…</option>${apts.map((a) => html`<option value="${a.id}">דירה ${a.number}</option>`)}</select></label>
-        <label class="field"><span>דייר</span><select name="resident_id"><option value="">—</option></select></label>
-        <label class="field"><span>שם מלא</span><input name="full_name" required></label>
-        <label class="field"><span>טלפון</span><input name="phone" type="tel" required></label>
+        <label class="field"><span>מספר דירה (אפשר להקליד כל מספר)</span><input name="apt_number" list="nb-apts" maxlength="10" autocomplete="off" required placeholder="למשל 12">
+          <datalist id="nb-apts">${apts.map((a) => html`<option value="${a.number}"></option>`)}</datalist>
+          <span class="hint" id="nb-apt-hint">דירה שאינה ברשימה תיווצר אוטומטית.</span></label>
+        <label class="field"><span>דייר רשום (לא חובה)</span><select name="resident_id"><option value="">—</option></select></label>
+        <label class="field"><span>שם מלא (אפשר להקליד כל שם)</span><input name="full_name" required></label>
+        <label class="field"><span>טלפון (לא חובה)</span><input name="phone" type="tel"></label>
         <label class="field"><span>תאריך</span><input type="date" name="event_date" value="${date || ''}" required></label>
         <label class="field"><span>סוג אירוע</span><input name="event_type" value="אירוע" required></label>
         <label class="field"><span>שעת התחלה</span><input name="start" dir="ltr" inputmode="numeric" value="18:00" required></label>
@@ -268,22 +269,32 @@ async function newBookingModal(date) {
       <label class="field"><span>הערות פנימיות</span><textarea name="admin_notes" rows="2"></textarea></label>
     </div><div class="modal-foot"><button class="btn btn-primary" type="submit" id="nb-save">יצירת הזמנה</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-lg', label: 'הזמנה חדשה' });
   const q = (s) => m.el.querySelector(s), form = q('#nb');
-  form.elements.apartment_id.addEventListener('change', (e) => {
-    const a = apts.find((x) => x.id === e.target.value);
+  const aptByNum = (n) => apts.find((x) => x.number === String(n).trim());
+  form.elements.apt_number.addEventListener('input', (e) => {
+    const a = aptByNum(e.target.value);
+    q('#nb-apt-hint').textContent = !e.target.value.trim() ? 'דירה שאינה ברשימה תיווצר אוטומטית.' : a ? `דירה קיימת${a.residents.length ? '' : ' (ללא דיירים רשומים)'}` : 'דירה חדשה – תיווצר אוטומטית';
+    const keep = form.elements.full_name.value;
     form.elements.resident_id.innerHTML = '<option value="">—</option>' + (a ? a.residents.map((r) => `<option value="${r.id}">${r.full_name.replace(/</g, '&lt;')}</option>`).join('') : '');
     if (a && a.residents[0]) { form.elements.resident_id.value = a.residents[0].id; form.elements.full_name.value = a.residents[0].full_name; form.elements.phone.value = a.residents[0].phone || ''; }
+    else if (!keep) { form.elements.full_name.value = ''; }
   });
   form.elements.resident_id.addEventListener('change', (e) => {
-    const a = apts.find((x) => x.id === form.elements.apartment_id.value); const r = a && a.residents.find((x) => x.id === e.target.value);
+    const a = aptByNum(form.elements.apt_number.value); const r = a && a.residents.find((x) => x.id === e.target.value);
     if (r) { form.elements.full_name.value = r.full_name; form.elements.phone.value = r.phone || ''; }
   });
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); const eb = q('#nb-err'); eb.classList.add('hidden');
     const v = Object.fromEntries(new FormData(form)); const s = parseT(v.start), en = parseT(v.end);
     const show = (t) => { eb.textContent = t; eb.classList.remove('hidden'); eb.scrollIntoView({ block: 'nearest' }); };
-    if (!v.apartment_id) return show('יש לבחור דירה'); if (s == null || en == null) return show('שעות לא תקינות (HH:MM)');
+    const num = (v.apt_number || '').trim();
+    if (!num) return show('יש להזין מספר דירה'); if (s == null || en == null) return show('שעות לא תקינות (HH:MM)');
     await busy(q('#nb-save'), async () => {
-      try { await A('admin_create_booking', { p_data: { facility_id: f.id, apartment_id: v.apartment_id, resident_id: v.resident_id || null, full_name: v.full_name, phone: v.phone, event_date: v.event_date, start_min: s, end_min: en, event_type: v.event_type, guests: Number(v.guests), status: v.status, admin_notes: v.admin_notes } });
+      try {
+        let ap = aptByNum(num);
+        if (!ap) { ap = await A('admin_upsert_apartment', { p_id: null, p_number: num }); ap = { id: ap.id }; }
+        else if (!ap.active) throw new Error('דירה זו מסומנת כלא פעילה – הפעילו אותה במסך "דירות ודיירים"');
+        v.apartment_id = ap.id; if (!aptByNum(num)) v.resident_id = '';
+        await A('admin_create_booking', { p_data: { facility_id: f.id, apartment_id: v.apartment_id, resident_id: v.resident_id || null, full_name: v.full_name, phone: v.phone, event_date: v.event_date, start_min: s, end_min: en, event_type: v.event_type, guests: Number(v.guests), status: v.status, admin_notes: v.admin_notes } });
         m.close(); toast('ההזמנה נוצרה'); afterChange(); } catch (ex) { show(ex.message); }
     });
   });
