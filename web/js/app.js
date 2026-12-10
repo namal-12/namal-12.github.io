@@ -378,6 +378,7 @@ async function openBookingForm(date, booking = null) {
           <label class="field"><span>מספר דירה</span><input type="text" value="${S.me.apartment}" readonly aria-readonly="true"></label></div>
         <label class="field"><span>מספר טלפון</span><input id="bk-phone" type="tel" inputmode="tel" autocomplete="tel" required value="${edit ? booking.phone : S.me.phone || ''}"></label>
         <label class="field"><span>תאריך האירוע</span><input id="bk-date" type="date" required min="${minDate}" max="${maxDate}" value="${date}"></label>
+        <div id="bk-short" class="notice warn hidden"><b>הזמנה בהתראה קצרה:</b> המועד קרוב מ-${f.min_advance_hours} שעות. הבקשה תישלח לוועד הבית ו<b>תאושר רק לאחר אישור ידני</b> (כדאי גם ליצור קשר עם הוועד).</div>
         ${f.booking_mode === 'both' ? html`<div class="seg" role="radiogroup" aria-label="סוג הזמנה">
           <label><input type="radio" name="mode" value="hours" ${st.mode === 'hours' ? 'checked' : ''}>טווח שעות</label>
           <label><input type="radio" name="mode" value="full" ${st.mode === 'full' ? 'checked' : ''}>יום שלם</label></div>` : ''}
@@ -428,7 +429,9 @@ async function openBookingForm(date, booking = null) {
       <p class="muted small" style="margin-top:-.4rem">משך מקסימלי: ${f.max_duration_min / 60} שעות. שעות פנויות: ${wins.map(([a, b]) => `${fmtRange(a, b)}`).join(' · ')}</p>`);
   }
 
+  const updShort = () => q('#bk-short').classList.toggle('hidden', !(f.allow_short_notice && st.date && st.date <= addDays(S.cfg.today, Math.ceil(f.min_advance_hours / 24))));
   async function loadDay() {
+    updShort();
     mount(dyn, html`<div class="muted small">בודק זמינות…</div>`);
     try {
       const d = await ensureCalendarFor(st.date);
@@ -603,7 +606,7 @@ onActions(document, {
   mnext: () => { S.m++; if (S.m > 12) { S.m = 1; S.y++; } loadCalendar(); },
   mtoday: () => { const t = parseYMD(S.cfg.today); S.y = t.y; S.m = t.m; loadCalendar(); },
   day: (d) => onDay(d.date),
-  new: () => startBooking(S.cfg.today && addDays(S.cfg.today, Math.max(1, Math.ceil(S.f.min_advance_hours / 24)))),
+  new: () => startBooking(S.cfg.today && addDays(S.cfg.today, S.f.allow_short_notice ? 1 : Math.max(1, Math.ceil(S.f.min_advance_hours / 24)))),
   details: (d) => { const b = findBooking(d.id); if (b) showBookingDetails(b); },
   edit: (d) => { const b = findBooking(d.id); if (b) startBooking(b.event_date, b); },
   cancel: (d) => cancelBooking(d.id),

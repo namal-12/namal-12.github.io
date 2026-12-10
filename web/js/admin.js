@@ -519,7 +519,8 @@ async function pageSettings(el) {
       ${num('max_advance_days', 'כמה ימים מראש ניתן להזמין', f.max_advance_days)}
       ${num('min_advance_hours', 'מינימום שעות מראש להזמנה', f.min_advance_hours)}
       ${num('cancel_deadline_hours', 'ביטול/עריכה עד X שעות לפני האירוע', f.cancel_deadline_hours, { hint: 'אחרי מועד זה רק הוועד יכול לבטל' })}</div>
-      ${chk('allow_resident_edit', 'לאפשר לדיירים לערוך הזמנה בעצמם', f.allow_resident_edit)}</fieldset>
+      ${chk('allow_resident_edit', 'לאפשר לדיירים לערוך הזמנה בעצמם', f.allow_resident_edit)}
+      ${chk('allow_short_notice', 'לאפשר בקשה בהתראה קצרה (פחות מהמינימום שעות מראש)', f.allow_short_notice, 'דייר יוכל לשלוח בקשה גם למועד קרוב יותר – היא תמיד תמתין לאישור ידני שלכם, גם כשהאישור האוטומטי פעיל, ותסומן בהערות הניהול. לא ניתן להזמין מועד שכבר עבר.')}</fieldset>
     <fieldset class="fieldset"><legend>אישור ותשלום</legend>
       ${chk('require_approval', 'נדרש אישור ועד הבית', f.require_approval, 'כשכבוי – הזמנות מאושרות אוטומטית. הזמנה שנערכה ע"י דייר חוזרת לאישור כשהאישור נדרש')}
       ${chk('payment_required', 'הזמנה כרוכה בתשלום / פיקדון', f.payment_required, 'המערכת עוקבת אחר הסטטוס ידנית – אין סליקה אוטומטית')}
@@ -548,7 +549,7 @@ async function pageSettings(el) {
     if (o == null || c == null) return toast('שעות פתיחה/סגירה לא תקינות (HH:MM)', 'err');
     const p = { name: v.name.value, description: v.description.value, active: v.active.checked, open_min: o, close_min: c, booking_mode: v.booking_mode.value, time_step_min: Number(v.time_step_min.value),
       max_duration_min: Math.round(Number(v.max_duration_h.value) * 60), buffer_min: Number(v.buffer_min.value), max_guests: Number(v.max_guests.value),
-      max_bookings_per_apt_month: Number(v.max_bookings_per_apt_month.value), max_advance_days: Number(v.max_advance_days.value), min_advance_hours: Number(v.min_advance_hours.value),
+      max_bookings_per_apt_month: Number(v.max_bookings_per_apt_month.value), max_advance_days: Number(v.max_advance_days.value), min_advance_hours: Number(v.min_advance_hours.value), allow_short_notice: v.allow_short_notice.checked,
       cancel_deadline_hours: Number(v.cancel_deadline_hours.value), allow_resident_edit: v.allow_resident_edit.checked, require_approval: v.require_approval.checked,
       payment_required: v.payment_required.checked, fee_amount: Number(v.fee_amount.value), deposit_amount: Number(v.deposit_amount.value), payment_instructions: v.payment_instructions.value };
     await busy($('#ff-save'), async () => { try { await A('admin_update_facility', { p_id: f.id, p }); toast('ההגדרות נשמרו והן חלות מיד'); render(); } catch (ex) { err(ex); } });

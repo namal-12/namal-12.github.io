@@ -509,6 +509,29 @@ async function rejects(p, re, msg) {
     await setF({ max_advance_days: 90, min_advance_hours: 24, max_bookings_per_apt_month: 3 });
   });
 
+  console.log('\nבקשה בהתראה קצרה');
+  await test('כבוי כברירת מחדל: נדחה; מופעל: מתקבל כבקשה ממתינה עם סימון, גם כשאין אישור ועד; עבר – תמיד נדחה', async () => {
+    const tk = await login('3');
+    await setF({ min_advance_hours: 72, max_bookings_per_apt_month: 0, require_approval: false });
+    assert.equal((await A('admin_list_facilities'))[0].allow_short_notice, false);
+    await rejects(book(tk, { date: d(2), s: 1200, e: 1260 }), /72 שעות מראש/);
+    await setF({ allow_short_notice: true });
+    const r = await book(tk, { date: d(2), s: 1200, e: 1260 });
+    assert.equal(r.booking.status, 'pending');
+    const note = (await runSql(`select admin_notes from bookings where id='${r.booking.id}'`)).out.trim();
+    assert.match(note, /התראה קצרה/);
+    await rejects(book(tk, { date: addDays(today, -1), s: 600, e: 660 }), /מראש|שעבר/);
+    // הזמנה רחוקה מספיק אינה מסומנת ומאושרת אוטומטית (אין צורך באישור)
+    const far = await book(tk, { date: d(81), s: 600, e: 660 });
+    assert.equal(far.booking.status, 'approved');
+    assert.equal((await runSql(`select coalesce(admin_notes,'') from bookings where id='${far.booking.id}'`)).out.trim(), '');
+    // הוועד מאשר ידנית
+    assert.equal((await A('admin_set_booking_status', { p_id: r.booking.id, p_status: 'approved' })).status, 'approved');
+    await A('admin_set_booking_status', { p_id: r.booking.id, p_status: 'cancelled', p_note: 'בדיקה' });
+    await A('admin_set_booking_status', { p_id: far.booking.id, p_status: 'cancelled', p_note: 'בדיקה' });
+    await setF({ min_advance_hours: 24, allow_short_notice: false, max_bookings_per_apt_month: 3 });
+  });
+
   console.log('\nגיבוי ושחזור');
   await test('ייצוא → נתונים משתנים → שחזור מחזיר את המצב המדויק', async () => {
     const before = (await runSql(`select count(*), coalesce(sum(guests),0), (select count(*) from residents), (select max(version) from rules_versions) from bookings;`)).out.trim();

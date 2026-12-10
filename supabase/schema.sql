@@ -73,6 +73,7 @@ create table if not exists facilities (
   max_bookings_per_apt_month int not null default 10,     -- 0 = ללא הגבלה
   max_advance_days          int not null default 365,
   min_advance_hours         int not null default 24,
+  allow_short_notice        boolean not null default false, -- בקשה בהתראה קצרה (פחות מ-min_advance_hours): מותרת, אך תמיד ממתינה לאישור הוועד
   cancel_deadline_hours     int not null default 48,     -- עד כמה שעות לפני האירוע ניתן לבטל/לערוך
   allow_resident_edit       boolean not null default true,
   require_approval          boolean not null default true,
@@ -469,7 +470,8 @@ begin
     if p_guests > f.max_guests then
       raise exception 'מספר המשתתפים המקסימלי בחדר הוא %', f.max_guests;
     end if;
-    if v_start < now() + make_interval(hours => f.min_advance_hours) then
+    if v_start < now() + make_interval(hours => f.min_advance_hours)
+       and not (f.allow_short_notice and v_start > now()) then
       if f.min_advance_hours > 0 then
         raise exception 'יש להזמין לפחות % שעות מראש', f.min_advance_hours;
       else
@@ -701,7 +703,7 @@ create or replace function resident_create_booking(
 returns jsonb language plpgsql volatile security definer set search_path = public, extensions as $$
 declare
   r residents; a apartments; f facilities; b bookings;
-  v_name text; v_phone text; v_type text; v_notes text; v_status text; v_full boolean;
+  v_name text; v_phone text; v_type text; v_notes text; v_status text; v_full boolean; v_short boolean; v_anote text;
 begin
   r := _need_resident(p_token);
   if r.blocked then
@@ -724,19 +726,21 @@ begin
   perform _validate_fields(v_name, v_phone, v_type, v_notes);
   perform _validate_slot(f, p_date, p_start, p_end, p_guests, a.id, null, true);
 
-  v_status := case when f.require_approval then 'pending' else 'approved' end;
+  v_short := f.allow_short_notice and local_ts(p_date, p_start) < now() + make_interval(hours => f.min_advance_hours);
+  v_status := case when f.require_approval or v_short then 'pending' else 'approved' end;
+  v_anote := case when v_short then 'בקשה בהתראה קצרה (פחות מ-' || f.min_advance_hours || ' שעות מראש) – נדרש אישור ידני של הוועד' end;
   v_full := f.booking_mode in ('full_day','both') and p_start = f.open_min and p_end = f.close_min;
 
   begin
     insert into bookings (facility_id, apartment_id, resident_id, apt_number, full_name, phone,
         event_date, start_min, end_min, start_ts, end_ts, block_range, full_day,
-        event_type, guests, notes, status, rules_version, rules_accepted_at,
+        event_type, guests, notes, admin_notes, status, rules_version, rules_accepted_at,
         payment_status, payment_amount, deposit_amount, deposit_status, created_by,
         decided_at, decided_by)
     values (f.id, a.id, r.id, a.number, v_name, v_phone,
         p_date, p_start, p_end, local_ts(p_date, p_start), local_ts(p_date, p_end),
         tstzrange(local_ts(p_date, p_start), local_ts(p_date, p_end) + make_interval(mins => f.buffer_min), '[)'),
-        v_full, v_type, p_guests, v_notes, v_status, p_rules_version, now(),
+        v_full, v_type, p_guests, v_notes, v_anote, v_status, p_rules_version, now(),
         case when f.payment_required then 'unpaid' else 'not_required' end,
         case when f.payment_required then f.fee_amount else 0 end,
         case when f.payment_required then f.deposit_amount else 0 end,
@@ -750,7 +754,7 @@ begin
   end;
 
   perform _log('resident', 'דירה ' || a.number || ' – ' || r.full_name, 'booking.create', 'booking', b.id::text,
-               jsonb_build_object('booking_no', b.booking_no, 'date', p_date, 'start', _fmt_min(p_start), 'end', _fmt_min(p_end), 'status', v_status));
+               jsonb_build_object('booking_no', b.booking_no, 'date', p_date, 'start', _fmt_min(p_start), 'end', _fmt_min(p_end), 'status', v_status, 'short_notice', v_short));
   return jsonb_build_object('ok', true, 'booking', _booking_json(b));
 end $$;
 
@@ -760,7 +764,7 @@ create or replace function resident_update_booking(
 returns jsonb language plpgsql volatile security definer set search_path = public, extensions as $$
 declare
   r residents; f facilities; b bookings; v_fid uuid;
-  v_name text; v_phone text; v_type text; v_notes text; v_status text; v_changed boolean; v_full boolean;
+  v_name text; v_phone text; v_type text; v_notes text; v_status text; v_changed boolean; v_full boolean; v_short boolean;
 begin
   r := _need_resident(p_token);
   select facility_id into v_fid from bookings where id = p_id and apartment_id = r.apartment_id;
@@ -783,7 +787,8 @@ begin
   perform _validate_slot(f, p_date, p_start, p_end, p_guests, b.apartment_id, b.id, true);
 
   v_changed := (p_date, p_start, p_end) is distinct from (b.event_date, b.start_min, b.end_min);
-  v_status := case when v_changed and f.require_approval then 'pending' else b.status end;
+  v_short := f.allow_short_notice and v_changed and local_ts(p_date, p_start) < now() + make_interval(hours => f.min_advance_hours);
+  v_status := case when v_changed and (f.require_approval or v_short) then 'pending' else b.status end;
   v_full := f.booking_mode in ('full_day','both') and p_start = f.open_min and p_end = f.close_min;
 
   begin
@@ -793,6 +798,7 @@ begin
         block_range = tstzrange(local_ts(p_date, p_start), local_ts(p_date, p_end) + make_interval(mins => f.buffer_min), '[)'),
         full_day = v_full, event_type = v_type, guests = p_guests, notes = v_notes,
         full_name = v_name, phone = v_phone, status = v_status,
+        admin_notes = case when v_short then 'בקשה בהתראה קצרה (פחות מ-' || f.min_advance_hours || ' שעות מראש) – נדרש אישור ידני של הוועד' else admin_notes end,
         decided_at = case when v_status <> b.status then null else decided_at end,
         decided_by = case when v_status <> b.status then null else decided_by end,
         updated_at = now()
@@ -1295,6 +1301,7 @@ begin
       max_bookings_per_apt_month = coalesce((p->>'max_bookings_per_apt_month')::int, max_bookings_per_apt_month),
       max_advance_days = coalesce((p->>'max_advance_days')::int, max_advance_days),
       min_advance_hours = coalesce((p->>'min_advance_hours')::int, min_advance_hours),
+      allow_short_notice = coalesce((p->>'allow_short_notice')::boolean, allow_short_notice),
       cancel_deadline_hours = coalesce((p->>'cancel_deadline_hours')::int, cancel_deadline_hours),
       allow_resident_edit = coalesce((p->>'allow_resident_edit')::boolean, allow_resident_edit),
       require_approval = coalesce((p->>'require_approval')::boolean, require_approval),
