@@ -15,7 +15,16 @@ const PAGES = [
   ['admins', 'מנהלים'], ['backup', 'גיבוי ושחזור'],
 ];
 const isOwner = () => S.me && S.me.role === 'owner';
-const parseT = (s) => { const m = /^\s*(\d{1,2}):(\d{2})\s*$/.exec(String(s)); if (!m) return null; const v = +m[1] * 60 + +m[2]; return +m[2] < 60 && v <= 1440 ? v : null; };
+// שעה: מקבל 18:00, 18.00, 1800, 930, 9 (=09:00)
+const parseT = (s) => {
+  const t = String(s).trim().replace(/[.,;׃]/g, ':'); let h, mi;
+  let m = /^(\d{1,2}):(\d{2})$/.exec(t);
+  if (m) { h = +m[1]; mi = +m[2]; }
+  else if ((m = /^(\d{1,2})$/.exec(t))) { h = +m[1]; mi = 0; }
+  else if ((m = /^(\d{1,2})(\d{2})$/.exec(t))) { h = +m[1]; mi = +m[2]; }
+  else return null;
+  const v = h * 60 + mi; return mi < 60 && v <= 1440 ? v : null;
+};
 const err = (e) => { if (e.detail === 'admin_signed_out') { showLogin(); } toast(e.message || 'אירעה שגיאה', 'err', 6500); };
 const todayStr = () => S.today;
 const appBase = () => location.href.replace(/admin\.html.*$/, '').replace(/[#?].*$/, '');
@@ -192,8 +201,8 @@ function bookingModal(b) {
         <label class="field"><span>טלפון</span><input name="phone" type="tel" value="${b.phone}" required></label>
         <label class="field"><span>דירה</span><input value="${b.apt_number}" readonly></label>
         <label class="field"><span>תאריך</span><input type="date" name="event_date" value="${b.event_date}" required></label>
-        <label class="field"><span>שעת התחלה (HH:MM)</span><input name="start" dir="ltr" inputmode="numeric" pattern="[0-9]{1,2}:[0-9]{2}" value="${fmtMin(b.start_min)}" required></label>
-        <label class="field"><span>שעת סיום (HH:MM)</span><input name="end" dir="ltr" inputmode="numeric" pattern="[0-9]{1,2}:[0-9]{2}" value="${fmtMin(b.end_min)}" required></label>
+        <label class="field"><span>שעת התחלה (HH:MM)</span><input name="start" dir="ltr" inputmode="text" value="${fmtMin(b.start_min)}" required></label>
+        <label class="field"><span>שעת סיום (HH:MM)</span><input name="end" dir="ltr" inputmode="text" value="${fmtMin(b.end_min)}" required></label>
         <label class="field"><span>סוג אירוע</span><input name="event_type" value="${b.event_type}" required></label>
         <label class="field"><span>משתתפים</span><input type="number" name="guests" min="0" value="${b.guests}"></label>
       </div>
@@ -249,7 +258,7 @@ async function newBookingModal(date) {
   let apts; try { apts = await A('admin_list_apartments'); } catch (e) { return err(e); }
   const f = S.fac;
   const m = openModal(html`<div class="modal-head"><h2>הזמנה חדשה (בשם דייר)</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <form id="nb" novalidate><div class="modal-body">
+    <form id="nb" novalidate autocomplete="off"><div class="modal-body">
       <div class="form-error hidden" id="nb-err" role="alert"></div>
       <div class="notice">הזמנה שנוצרת ע"י הוועד אינה כפופה למכסות, שעות פעילות ומגבלות מראש – רק לכפילויות וחסימות.</div>
       <div class="grid2">
@@ -260,10 +269,10 @@ async function newBookingModal(date) {
         <label class="field"><span>שם מלא (אפשר להקליד כל שם)</span><input name="full_name" required></label>
         <label class="field"><span>טלפון (לא חובה)</span><input name="phone" type="tel"></label>
         <label class="field"><span>תאריך</span><input type="date" name="event_date" value="${date || ''}" required></label>
-        <label class="field"><span>סוג אירוע</span><input name="event_type" value="אירוע" required></label>
-        <label class="field"><span>שעת התחלה</span><input name="start" dir="ltr" inputmode="numeric" value="18:00" required></label>
-        <label class="field"><span>שעת סיום</span><input name="end" dir="ltr" inputmode="numeric" value="22:00" required></label>
-        <label class="field"><span>משתתפים</span><input type="number" name="guests" min="0" value="10"></label>
+        <label class="field"><span>סוג אירוע</span><input name="event_type" required placeholder="למשל יום הולדת" autocomplete="off"></label>
+        <label class="field"><span>שעת התחלה</span><input name="start" dir="ltr" inputmode="text" required placeholder="18:00" autocomplete="off"></label>
+        <label class="field"><span>שעת סיום</span><input name="end" dir="ltr" inputmode="text" required placeholder="22:00" autocomplete="off"></label>
+        <label class="field"><span>משתתפים</span><input type="number" name="guests" min="0" placeholder="0" autocomplete="off"></label>
         <label class="field"><span>סטטוס</span><select name="status"><option value="approved">מאושרת</option><option value="pending">ממתינה לאישור</option></select></label>
       </div>
       <label class="field"><span>הערות פנימיות</span><textarea name="admin_notes" rows="2"></textarea></label>
@@ -273,10 +282,7 @@ async function newBookingModal(date) {
   form.elements.apt_number.addEventListener('input', (e) => {
     const a = aptByNum(e.target.value);
     q('#nb-apt-hint').textContent = !e.target.value.trim() ? 'דירה שאינה ברשימה תיווצר אוטומטית.' : a ? `דירה קיימת${a.residents.length ? '' : ' (ללא דיירים רשומים)'}` : 'דירה חדשה – תיווצר אוטומטית';
-    const keep = form.elements.full_name.value;
     form.elements.resident_id.innerHTML = '<option value="">—</option>' + (a ? a.residents.map((r) => `<option value="${r.id}">${r.full_name.replace(/</g, '&lt;')}</option>`).join('') : '');
-    if (a && a.residents[0]) { form.elements.resident_id.value = a.residents[0].id; form.elements.full_name.value = a.residents[0].full_name; form.elements.phone.value = a.residents[0].phone || ''; }
-    else if (!keep) { form.elements.full_name.value = ''; }
   });
   form.elements.resident_id.addEventListener('change', (e) => {
     const a = aptByNum(form.elements.apt_number.value); const r = a && a.residents.find((x) => x.id === e.target.value);
