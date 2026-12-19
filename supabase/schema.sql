@@ -4397,7 +4397,7 @@ declare r residents; t residents; v_ed boolean; ap apartments;
   v_share boolean := coalesce((p->>'share_phone')::boolean, false);
 begin
   r := _need_resident(p_token);
-  if not r.verified then raise exception 'האלפון זמין לאחר שוועד הבית יאשר את החשבון'; end if;
+  if not r.verified then raise exception 'רשימת הדיירים זמינה לאחר שוועד הבית יאשר את החשבון'; end if;
   v_ed := _directory_editor(r);
   if char_length(coalesce(v_name, '')) < 2 then raise exception 'יש להזין שם מלא'; end if;
   if v_phone is not null and v_phone !~ '^\+?[0-9]{9,14}$' then raise exception 'מספר הטלפון אינו תקין'; end if;

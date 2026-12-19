@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219h';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219i';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -111,7 +111,7 @@ export async function showHome() {
       <a class="tile" href="#/receipts"><span class="t-ic">🧾</span><b>תשלומים וקבלות</b><span>${!me.verified ? 'ממתין לאישור' : paidNow ? `${HE_MONTHS[mm - 1]} שולם ✓` : `${HE_MONTHS[mm - 1]} טרם שולם`}</span></a>
       <a class="tile" href="#/tickets"><span class="t-ic">🛠️</span><b>פניות לוועד</b><span>${h.tickets_open ? `${h.tickets_open} פתוחות${h.tickets_replied ? ` · ${h.tickets_replied} עם תגובה חדשה` : ''}` : 'פתיחת פנייה / דיווח על תקלה'}</span></a>
       <a class="tile" href="#/calendar"><span class="t-ic">📅</span><b>מועדון דיירים</b><span>${h.upcoming.length ? `${h.upcoming.length} הזמנות קרובות` : 'לוח שנה והזמנה'}</span></a>
-      <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>אלפון דיירים</b><span>רשימת הדיירים לפי דירה</span></a>
+      <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>רשימת דיירים</b><span>הדיירים לפי דירה</span></a>
       <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
       ${S().cfg?.voting_enabled ? html`<a class="tile" href="#/votes"><span class="t-ic">🗳️</span><b>הצבעות</b><span>${S().votePending ? `${S().votePending} ממתינות להצבעה` : 'הצבעות הבניין'}</span></a>` : ''}
       ${me.is_committee ? html`<a class="tile" href="admin.html"><span class="t-ic">🛡️</span><b>ניהול הבניין</b><span>פניות, כספים, דיירים והגדרות</span></a>` : ''}
@@ -226,10 +226,10 @@ export async function showDirectory() {
   spin();
   try { DIR = await C.authed('resident_directory'); } catch (e) { return C.fail(e); }
   if (!DIR.verified) {
-    mount(C.view, html`<div class="page-head"><h1>אלפון דיירים</h1></div><div class="card"><p>האלפון יוצג לאחר שוועד הבית יאשר את החשבון שלכם.</p></div>`);
+    mount(C.view, html`<div class="page-head"><h1>רשימת דיירים</h1></div><div class="card"><p>רשימת הדיירים תוצג לאחר שוועד הבית יאשר את החשבון שלכם.</p></div>`);
     return;
   }
-  mount(C.view, html`<div class="page-head"><h1>אלפון דיירים</h1>${DIR.can_edit_all ? html`<button class="btn btn-primary" data-act="dirnew">+ הוספת דייר</button>` : ''}</div>
+  mount(C.view, html`<div class="page-head"><h1>רשימת דיירים</h1>${DIR.can_edit_all ? html`<button class="btn btn-primary" data-act="dirnew">+ הוספת דייר</button>` : ''}</div>
     <p class="muted small">${DIR.can_edit_all ? 'כחבר ועד אפשר לערוך, להוסיף ולמחוק דיירים.' : 'אפשר לערוך את הפרטים שלכם. טלפון מוצג לשכנים רק אם בחרתם לשתף אותו.'}</p>
     <div class="dir-search"><input type="search" id="dir-q" placeholder="חיפוש לפי שם או מספר דירה" value="${DIR_Q}" aria-label="חיפוש"></div>
     <div id="dir-list"></div>`);
@@ -279,7 +279,7 @@ function dirModal(aptId, id) {
         ${ed ? html`<label class="field"><span>מספר חניה (של הדירה)</span><input name="parking" maxlength="40" value="${aptOf?.parking || ''}" placeholder="אפשר כל מספר"></label>` : ''}
         ${ed && !self ? html`<label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr" value="${r?.email || ''}" ${r?.has_account ? 'readonly title="לדייר יש חשבון באתר, את האימייל משנים בניהול"' : ''}></label>` : ''}
       </div>
-      <label class="check"><input type="checkbox" name="share" ${r?.share_phone ? 'checked' : ''}><span>להציג את הטלפון לשאר הדיירים באלפון</span></label>
+      <label class="check"><input type="checkbox" name="share" ${r?.share_phone ? 'checked' : ''}><span>להציג את הטלפון לשאר הדיירים ברשימה</span></label>
       ${self ? html`<p class="muted small">את האימייל ואת הסיסמה משנים בעמוד <a href="#/profile">הפרופיל</a>.</p>` : ''}
     </div>
     <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${ed && r && !self && !r.has_account ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
