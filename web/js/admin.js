@@ -6,8 +6,8 @@ import {
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
 import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
-import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219d';
-import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219d';
+import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219e';
+import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219e';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
@@ -455,7 +455,7 @@ function inviteModal({ name, apt, phone, email }) {
 async function pageResidents(el) {
   S.apts = await A('admin_list_apartments');
   const all = S.apts.flatMap((a) => a.residents);
-  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1>${isOwner() ? html`<button class="btn btn-ghost" data-act="verifyall">אישור כל הדיירים</button>` : ''}<button class="btn btn-outline" data-act="rescsv">ייצוא לאקסל</button><button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
+  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1>${isOwner() ? html`<button class="btn btn-ghost" data-act="verifyall">אישור כל הדיירים</button>` : ''}<button class="btn btn-outline" data-act="rescsv">ייצוא לאקסל</button><button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-outline" data-act="addres">+ הוספת דייר</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
     <div class="stats"><div class="stat"><b>${S.apts.filter((a) => a.active).length}</b><span>דירות פעילות</span></div>
       <div class="stat"><b>${S.apts.filter((a) => a.occupancy === 'rented').length}</b><span>דירות מושכרות</span></div>
       <div class="stat"><b>${all.length}</b><span>דיירים רשומים</span></div>
@@ -481,7 +481,7 @@ async function pageResidents(el) {
     }
     mount($('#res-list'), list.length ? html`${list.map((a) => html`<article class="card apt-card"><h3>דירה ${a.number} ${a.active ? '' : html`<span class="badge cancelled">מושבתת</span>`}${a.is_demo ? html`<span class="badge pending">דוגמה</span>` : ''}
       <span class="chip occ-${a.occupancy}">${OCC[a.occupancy]}</span>
-      <span class="muted small" style="font-weight:400;margin-inline-start:auto">${a.floor ? `קומה ${a.floor} · ` : ''}ועד ${money(a.fee)}${a.monthly_fee == null ? ' (ברירת מחדל)' : ''} · ${a.bookings_future} הזמנות עתידיות</span></h3>
+      <span class="muted small" style="font-weight:400;margin-inline-start:auto">${a.floor ? `קומה ${a.floor} · ` : ''}${a.parking ? `חניה ${a.parking} · ` : ''}ועד ${money(a.fee)}${a.monthly_fee == null ? ' (ברירת מחדל)' : ''} · ${a.bookings_future} הזמנות עתידיות</span></h3>
       ${a.notes ? html`<p class="muted small">${a.notes}</p>` : ''}
       ${a.residents.length ? a.residents.map((r) => html`<div class="res-row"><div class="grow"><b>${r.full_name}</b> ${badges(r)}<br><span class="muted small"><span class="ltr">${r.phone || 'ללא טלפון'}</span>${r.email ? html` · <span class="ltr">${r.email}</span>` : ''}${r.last_login_at ? ` · כניסה אחרונה ${fmtDateTimeIL(r.last_login_at)}` : ''}${r.blocked && r.blocked_reason ? ` · ${r.blocked_reason}` : ''}${r.notes ? ` · ${r.notes}` : ''}</span></div>
         ${r.has_account && !r.verified ? html`<button class="btn btn-primary btn-sm" data-act="verifyres" data-id="${r.id}" data-on="1" data-name="${r.full_name}" data-apt="${a.number}">אישור</button>` : ''}
@@ -500,6 +500,7 @@ function aptModal(a) {
   const m = openModal(html`<div class="modal-head"><h2>${a ? `עריכת דירה ${a.number}` : 'הוספת דירה'}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="af"><div class="modal-body"><div class="grid2"><label class="field"><span>מספר דירה *</span><input name="number" required maxlength="10" value="${a ? a.number : ''}"></label>
       <label class="field"><span>קומה</span><input name="floor" maxlength="10" value="${a?.floor || ''}"></label>
+      <label class="field"><span>מספר חניה</span><input name="parking" maxlength="40" value="${a?.parking || ''}" placeholder="אפשר כל מספר, למשל 12 או 12, 13"></label>
       <label class="field"><span>אכלוס</span><select name="occupancy">${Object.entries(OCC).map(([k, l]) => html`<option value="${k}" ${(a?.occupancy || 'unset') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label class="field"><span>דמי ועד חודשיים (₪)</span><input name="monthly_fee" type="number" min="0" step="0.01" inputmode="decimal" value="${a?.monthly_fee ?? ''}" placeholder="ריק = ברירת המחדל מההגדרות"></label></div>
       <label class="field"><span>הערות</span><input name="notes" maxlength="200" value="${a ? a.notes || '' : ''}"></label>
@@ -517,7 +518,7 @@ function aptModal(a) {
   if (!a) m.el.querySelectorAll('[name=role]').forEach((x) => x.addEventListener('change', () => { m.el.querySelector('[name=occupancy]').value = x.value === 'tenant' ? 'rented' : 'owner'; }));
   m.el.querySelector('#af').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
-    const p = { number: f.number.value, floor: f.floor.value, occupancy: f.occupancy.value, monthly_fee: f.monthly_fee.value, notes: f.notes.value, active: a ? f.active.checked : true };
+    const p = { number: f.number.value, floor: f.floor.value, parking: f.parking.value, occupancy: f.occupancy.value, monthly_fee: f.monthly_fee.value, notes: f.notes.value, active: a ? f.active.checked : true };
     const people = a ? [] : [[f.rname.value, f.rphone.value, f.remail.value], [f.sname.value, f.sphone.value, '']]
       .map(([n, ph, em]) => ({ full_name: n.trim(), phone: ph.trim(), email: em.trim(), role: f.role.value })).filter((r) => r.full_name || r.phone || r.email);
     if (people.some((r) => r.full_name.length < 2)) return toast('יש להזין שם מלא לכל דייר שמוסיפים', 'err');
@@ -538,15 +539,26 @@ function aptModal(a) {
   });
 }
 
+// כל הדירות בבניין: הקיימות במערכת ועוד 1–82 (דירה שעוד לא קיימת תיווצר בשמירה)
+const BUILDING_APTS = 82;
+function aptChoices(apts) {
+  const have = new Set(apts.map((x) => x.number));
+  const list = [...apts.map((x) => ({ v: x.id, n: x.number, parking: x.parking || '' })),
+    ...Array.from({ length: BUILDING_APTS }, (_, i) => String(i + 1)).filter((n) => !have.has(n)).map((n) => ({ v: `new:${n}`, n, parking: '' }))];
+  const key = (n) => (/^\d+$/.test(n) ? n.padStart(6, '0') : n);
+  return list.sort((x, y) => key(x.n).localeCompare(key(y.n)));
+}
 function residentModal(aptId, r) {
-  const a = aptById(aptId); const full = r && a.residents.find((x) => x.id === r);
-  const m = openModal(html`<div class="modal-head"><h2>${full ? `${full.full_name} · דירה ${a.number}` : `הוספת דייר לדירה ${a.number}`}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+  const a = aptId ? aptById(aptId) : null; const full = r && a.residents.find((x) => x.id === r);
+  const choices = aptChoices(S.apts);
+  const m = openModal(html`<div class="modal-head"><h2>${full ? `${full.full_name} · דירה ${a.number}` : a ? `הוספת דייר לדירה ${a.number}` : 'הוספת דייר'}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="rf"><div class="modal-body">
-      <div class="seg" role="radiogroup">${Object.entries(ROLES).map(([k, l]) => html`<label><input type="radio" name="role" value="${k}" ${(full?.role || (a.occupancy === 'rented' ? 'tenant' : 'owner')) === k ? 'checked' : ''}>${l}</label>`)}</div>
+      <div class="seg" role="radiogroup">${Object.entries(ROLES).map(([k, l]) => html`<label><input type="radio" name="role" value="${k}" ${(full?.role || (a?.occupancy === 'rented' ? 'tenant' : 'owner')) === k ? 'checked' : ''}>${l}</label>`)}</div>
       <div class="grid2"><label class="field"><span>שם מלא *</span><input name="name" required value="${full ? full.full_name : ''}"></label>
       <label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" value="${full ? full.phone || '' : ''}"></label>
       <label class="field"><span>אימייל (משמש לכניסה לאזור האישי ולקבלות)</span><input name="email" type="email" dir="ltr" value="${full ? full.email || '' : ''}"></label>
-      <label class="field"><span>דירה</span><select name="apt">${S.apts.map((x) => html`<option value="${x.id}" ${x.id === a.id ? 'selected' : ''}>דירה ${x.number}</option>`)}</select></label></div>
+      <label class="field"><span>דירה *</span><select name="apt" required>${a ? '' : html`<option value="">בחירת דירה…</option>`}${choices.map((x) => html`<option value="${x.v}" ${a && x.v === a.id ? 'selected' : ''}>דירה ${x.n}</option>`)}</select></label>
+      <label class="field"><span>מספר חניה (של הדירה)</span><input name="parking" maxlength="40" value="${a?.parking || ''}" placeholder="אפשר כל מספר"></label></div>
       <label class="field"><span>הערות פנימיות</span><input name="notes" maxlength="300" value="${full?.notes || ''}" placeholder="למשל: בעלים לא גר בבניין, תאריך תחילת שכירות"></label>
       ${full ? html`<div class="notice small">${full.has_account ? html`לדייר יש חשבון באזור האישי (${full.verified ? 'מאושר' : 'ממתין לאישור'}).` : 'הדייר עדיין לא נרשם לאזור האישי.'}${full.blocked ? html` <b>חסום${full.blocked_reason ? `: ${full.blocked_reason}` : ''}</b>` : ''}</div>
         <div class="row-wrap">
@@ -554,13 +566,17 @@ function residentModal(aptId, r) {
           <button type="button" class="btn btn-ghost btn-sm" data-x="pw">סיסמה זמנית</button>
           <button type="button" class="btn btn-ghost btn-sm" data-x="block">${full.blocked ? 'שחרור חסימה' : 'חסימה'}</button></div>` : html`<p class="muted small">לאחר השמירה תוכלו לשלוח לדייר הזמנה להירשם לאזור האישי.</p>`}</div>
     <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${full ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דייר</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-lg' });
+  m.el.querySelector('[name=apt]').addEventListener('change', (e) => { const c = choices.find((x) => x.v === e.target.value); m.el.querySelector('[name=parking]').value = c ? c.parking : ''; });
   m.el.querySelector('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
+    if (!f.apt.value) return toast('יש לבחור דירה', 'err');
     const p = { apartment_id: f.apt.value, full_name: f.name.value, phone: f.phone.value, email: f.email.value, role: f.role.value, notes: f.notes.value };
     try {
+      if (p.apartment_id.startsWith('new:')) p.apartment_id = (await A('admin_save_apartment', { p_id: null, p: { number: p.apartment_id.slice(4), parking: f.parking.value } })).id;
+      else if ((f.parking.value.trim()) !== ((choices.find((x) => x.v === p.apartment_id) || {}).parking || '')) await A('admin_set_apartment_parking', { p_id: p.apartment_id, p_parking: f.parking.value });
       await A('admin_save_resident', { p_id: full ? full.id : null, p });
       m.close(); render();
-      if (!full) inviteModal({ name: p.full_name, apt: (aptById(p.apartment_id) || a).number, phone: p.phone, email: p.email }); else toast('נשמר');
+      if (!full) inviteModal({ name: p.full_name, apt: (choices.find((x) => x.v === f.apt.value) || {}).n, phone: p.phone, email: p.email }); else toast('נשמר');
     } catch (ex) { toast(ex.message, 'err'); }
   });
   m.el.addEventListener('click', async (e) => {

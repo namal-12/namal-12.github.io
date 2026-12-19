@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219d';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219e';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -238,7 +238,7 @@ export async function showDirectory() {
       .filter((a) => a.residents.length || (!q && DIR.can_edit_all) || (q && a.number.toLowerCase() === q));
     const n = apts.reduce((x, a) => x + a.residents.length, 0);
     mount($('#dir-list'), apts.length ? html`<p class="muted small">${n} דיירים · ${apts.length} דירות</p><div class="dir-grid">${apts.map((a) => html`<article class="card dir-apt">
-      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}
+      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}${a.parking ? html`<span class="muted small"> · חניה ${a.parking}</span>` : ''}
         ${DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="dirnew" data-apt="${a.id}" title="הוספת דייר לדירה ${a.number}">+ דייר</button>` : a.occupancy !== 'unset' ? html`<span class="chip occ-${a.occupancy}">${OCC[a.occupancy]}</span>` : ''}</h3>
       ${DIR.can_edit_all ? html`<div class="seg seg-sm dir-occ" role="radiogroup" aria-label="אכלוס דירה ${a.number}">${['owner', 'rented', 'unset'].map((k) => html`<label><input type="radio" name="occ-${a.id}" value="${k}" data-apt="${a.id}" ${a.occupancy === k ? 'checked' : ''}>${OCC[k]}</label>`)}</div>` : ''}
       ${a.residents.length ? a.residents.map((r) => html`<div class="dir-row ${r.mine ? 'mine' : ''}"><div class="grow"><b>${r.full_name}</b>${r.mine ? html` <span class="chip">אני</span>` : ''} <span class="muted small">${ROLES[r.role] || ''}</span>
@@ -262,14 +262,20 @@ function dirFind(id) { for (const a of DIR.apartments) { const r = a.residents.f
 function dirModal(aptId, id) {
   const [a0, r] = id ? dirFind(id) : [DIR.apartments.find((x) => x.id === aptId) || null, null];
   const ed = DIR.can_edit_all, self = r && r.mine;
+  const have = new Set(DIR.apartments.map((x) => x.number)), key = (n) => (/^\d+$/.test(n) ? n.padStart(6, '0') : n);
+  const choices = [...DIR.apartments.map((x) => ({ v: x.id, n: x.number, parking: x.parking || '' })),
+    ...Array.from({ length: 82 }, (_, i) => String(i + 1)).filter((n) => !have.has(n)).map((n) => ({ v: `new:${n}`, n, parking: '' }))]
+    .sort((x, y) => key(x.n).localeCompare(key(y.n)));
+  const aptOf = r ? DIR.apartments.find((x) => x.residents.some((y) => y.id === r.id)) : a0;
   const m = openModal(html`<div class="modal-head"><h2>${r ? `עריכת ${r.full_name}` : 'הוספת דייר'}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="dirf"><div class="modal-body">
       ${ed ? html`<div class="seg" role="radiogroup" aria-label="סוג דייר">${Object.entries(ROLES).map(([k, l]) => html`<label><input type="radio" name="role" value="${k}" ${(r?.role || 'owner') === k ? 'checked' : ''}>${l}</label>`)}</div>` : ''}
       <div class="grid2">
-        ${r ? '' : html`<label class="field"><span>דירה *</span><select name="apt">${DIR.apartments.map((x) => html`<option value="${x.id}" ${a0 && a0.id === x.id ? 'selected' : ''}>דירה ${x.number}</option>`)}<option value="">דירה חדשה…</option></select></label>
+        ${r ? '' : html`<label class="field"><span>דירה *</span><select name="apt">${a0 ? '' : html`<option value="-">בחירת דירה…</option>`}${choices.map((x) => html`<option value="${x.v}" ${a0 && a0.id === x.v ? 'selected' : ''}>דירה ${x.n}</option>`)}<option value="">דירה אחרת…</option></select></label>
           <label class="field hidden" id="dir-newapt"><span>מספר דירה חדשה</span><input name="aptno" maxlength="10"></label>`}
         <label class="field"><span>שם מלא *</span><input name="name" required maxlength="80" value="${r?.full_name || ''}"></label>
         <label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" value="${r?.phone || ''}"></label>
+        ${ed ? html`<label class="field"><span>מספר חניה (של הדירה)</span><input name="parking" maxlength="40" value="${aptOf?.parking || ''}" placeholder="אפשר כל מספר"></label>` : ''}
         ${ed && !self ? html`<label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr" value="${r?.email || ''}" ${r?.has_account ? 'readonly title="לדייר יש חשבון באתר, את האימייל משנים בניהול"' : ''}></label>` : ''}
       </div>
       <label class="check"><input type="checkbox" name="share" ${r?.share_phone ? 'checked' : ''}><span>להציג את הטלפון לשאר הדיירים באלפון</span></label>
@@ -277,14 +283,23 @@ function dirModal(aptId, id) {
     </div>
     <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${ed && r && !self && !r.has_account ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
   const sel = m.el.querySelector('[name=apt]');
-  if (sel) sel.addEventListener('change', () => m.el.querySelector('#dir-newapt').classList.toggle('hidden', sel.value !== ''));
+  if (sel) sel.addEventListener('change', () => {
+    m.el.querySelector('#dir-newapt').classList.toggle('hidden', sel.value !== '');
+    const c = choices.find((x) => x.v === sel.value); if (m.el.querySelector('[name=parking]')) m.el.querySelector('[name=parking]').value = c ? c.parking : '';
+  });
   m.el.querySelector('#dirf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
     const p = { full_name: f.name.value, phone: f.phone.value, share_phone: f.share.checked, role: f.role ? f.role.value : (r?.role || 'owner') };
     if (f.email) p.email = f.email.value;
-    if (!r) { p.apartment_id = f.apt.value; p.apartment = f.aptno.value; }
+    if (!r) {
+      if (f.apt.value === '-') return toast('יש לבחור דירה', 'err');
+      if (f.apt.value.startsWith('new:')) { p.apartment = f.apt.value.slice(4); } else { p.apartment_id = f.apt.value; p.apartment = f.aptno.value; }
+      if (f.parking) p.parking = f.parking.value;
+    }
     await busy(e.submitter, async () => {
-      try { await C.authed('resident_directory_save', { p_id: r ? r.id : null, p }); m.close(); toast('נשמר'); showDirectory(); } catch (ex) { C.fail(ex); }
+      try {
+        if (r && f.parking && f.parking.value.trim() !== (aptOf?.parking || '')) await C.authed('resident_directory_set_parking', { p_apartment_id: aptOf.id, p_parking: f.parking.value });
+        await C.authed('resident_directory_save', { p_id: r ? r.id : null, p }); m.close(); toast('נשמר'); showDirectory(); } catch (ex) { C.fail(ex); }
     });
   });
   const del = m.el.querySelector('[data-del]');

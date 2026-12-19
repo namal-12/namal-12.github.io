@@ -25,7 +25,7 @@ async function rejects(p, re) {
 (async () => {
   console.log('מכין מסד נתונים נקי…');
   execSync(`runuser -u postgres -- psql -q -c "drop database if exists ${process.env.N12_DB}" -c "create database ${process.env.N12_DB}" 2>&1 || true`, { stdio: 'pipe' });
-  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql']) {
+  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql', 'supabase/008_parking.sql']) {
     const r = await runSql(fs.readFileSync(path.join(ROOT, f), 'utf8'));
     if (r.code !== 0) { console.error(f, r.err); process.exit(1); }
   }
@@ -251,6 +251,17 @@ async function rejects(p, re) {
     assert.equal((await R('resident_directory', { p_token: tok })).apartments.find((a) => a.number === '9').occupancy, 'rented');
     await rejects(R('resident_directory_set_occupancy', { p_token: tok5, p_apartment_id: apt9.id, p_occupancy: 'owner' }), /רק ועד הבית/);
     assert.equal((await A('admin_save_apartment', { p_id: null, p: { number: '901' } })).occupancy, 'unset', 'דירה חדשה: לא נבחר');
+    const nw = await R('resident_directory_save', { p_token: tok, p_id: null, p: { full_name: 'דייר חניה', apartment: '82', parking: 'B-12, 13' } });
+    let dd = await R('resident_directory', { p_token: tok });
+    const a82 = dd.apartments.find((a) => a.number === '82');
+    assert.equal(a82.parking, 'B-12, 13'); assert.ok(a82.residents.some((x) => x.id === nw.id));
+    await R('resident_directory_set_parking', { p_token: tok, p_apartment_id: a82.id, p_parking: '77' });
+    await rejects(R('resident_directory_set_parking', { p_token: tok5, p_apartment_id: a82.id, p_parking: '1' }), /רק ועד הבית/);
+    assert.equal((await A('admin_list_apartments')).find((a) => a.number === '82').parking, '77');
+    await A('admin_set_apartment_parking', { p_id: a82.id, p_parking: '  ' });
+    assert.equal((await A('admin_list_apartments')).find((a) => a.number === '82').parking, null);
+    const a903 = await A('admin_save_apartment', { p_id: null, p: { number: '903', parking: '5' } });
+    assert.equal(a903.parking, '5');
   });
 
   console.log('\nגיבוי ושחזור');
