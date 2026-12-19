@@ -6,8 +6,8 @@ import {
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
 import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
-import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219b';
-import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219b';
+import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219d';
+import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219d';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
@@ -500,7 +500,7 @@ function aptModal(a) {
   const m = openModal(html`<div class="modal-head"><h2>${a ? `עריכת דירה ${a.number}` : 'הוספת דירה'}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="af"><div class="modal-body"><div class="grid2"><label class="field"><span>מספר דירה *</span><input name="number" required maxlength="10" value="${a ? a.number : ''}"></label>
       <label class="field"><span>קומה</span><input name="floor" maxlength="10" value="${a?.floor || ''}"></label>
-      <label class="field"><span>אכלוס</span><select name="occupancy">${Object.entries(OCC).map(([k, l]) => html`<option value="${k}" ${(a?.occupancy || 'owner') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <label class="field"><span>אכלוס</span><select name="occupancy">${Object.entries(OCC).map(([k, l]) => html`<option value="${k}" ${(a?.occupancy || 'unset') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label class="field"><span>דמי ועד חודשיים (₪)</span><input name="monthly_fee" type="number" min="0" step="0.01" inputmode="decimal" value="${a?.monthly_fee ?? ''}" placeholder="ריק = ברירת המחדל מההגדרות"></label></div>
       <label class="field"><span>הערות</span><input name="notes" maxlength="200" value="${a ? a.notes || '' : ''}"></label>
       ${a ? '' : html`<h3 class="form-sec">דיירי הדירה</h3>

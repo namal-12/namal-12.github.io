@@ -25,7 +25,7 @@ async function rejects(p, re) {
 (async () => {
   console.log('מכין מסד נתונים נקי…');
   execSync(`runuser -u postgres -- psql -q -c "drop database if exists ${process.env.N12_DB}" -c "create database ${process.env.N12_DB}" 2>&1 || true`, { stdio: 'pipe' });
-  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql']) {
+  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql']) {
     const r = await runSql(fs.readFileSync(path.join(ROOT, f), 'utf8'));
     if (r.code !== 0) { console.error(f, r.err); process.exit(1); }
   }
@@ -211,6 +211,46 @@ async function rejects(p, re) {
     await rejects(R('resident_ticket_reply', { p_token: nine, p_id: t.id, p_body: 'hi' }), /לא נמצאה/);
     assert.equal((await A('admin_overview')).tickets_open, 1);
     assert.ok(Number((await runSql(`select count(*) from notification_outbox where kind='ticket_new'`)).out) >= 1);
+  });
+
+  console.log('\nאלפון דיירים');
+  await test('אלפון: דייר לא מאומת לא רואה, דייר מאומת רואה ועורך רק את עצמו', async () => {
+    const ed = await R('resident_signup', { p_apartment: '12', p_name: 'חבר ועד', p_email: 'owner@test.il', p_phone: '0521112222', p_password: 'Owner#Pass1' });
+    const unv = await R('resident_directory', { p_token: ed.token });
+    assert.equal(unv.verified, false); assert.equal(unv.apartments.length, 0);
+    for (const id of (await runSql(`select string_agg(id::text, ',') from residents where lower(email) in ('owner@test.il','tenant5@test.il','nine@test.il')`)).out.trim().split(','))
+      await A('admin_set_resident_verified', { p_id: id, p_verified: true });
+    const d5 = await R('resident_directory', { p_token: tok5 });
+    assert.equal(d5.verified, true); assert.equal(d5.can_edit_all, false);
+    const nine = d5.apartments.find((a) => a.number === '9').residents[0];
+    assert.equal(nine.phone, null, 'טלפון של שכן מוסתר כשלא שותף'); assert.equal(nine.email, null);
+    await rejects(R('resident_directory_save', { p_token: tok5, p_id: nine.id, p: { full_name: 'פריצה' } }), /רק את הפרטים שלך/);
+    await rejects(R('resident_directory_save', { p_token: tok5, p_id: null, p: { full_name: 'חדש', apartment: '77' } }), /רק ועד הבית/);
+    const me = d5.apartments.find((a) => a.number === '5').residents.find((r) => r.mine);
+    await R('resident_directory_save', { p_token: tok5, p_id: me.id, p: { full_name: 'שוכר חמש מעודכן', phone: '0505555555', share_phone: true, role: 'owner' } });
+    const after = await runSql(`select full_name||'|'||role||'|'||share_phone from residents where id='${me.id}'`);
+    assert.equal(after.out.trim(), 'שוכר חמש מעודכן|tenant|true', 'דייר לא משנה לעצמו סוג דייר');
+    const tokNine = (await R('resident_login_email', { p_email: 'nine@test.il', p_password: 'Nine#Pass99' })).token;
+    const d9 = await R('resident_directory', { p_token: tokNine });
+    assert.equal(d9.apartments.find((a) => a.number === '5').residents.find((r) => r.id === me.id).phone, '0505555555', 'טלפון ששותף מוצג');
+  });
+  await test('אלפון: דייר שהאימייל שלו של מנהל עורך, מוסיף ומוחק', async () => {
+    const tok = (await R('resident_login_email', { p_email: 'owner@test.il', p_password: 'Owner#Pass1' })).token;
+    const d = await R('resident_directory', { p_token: tok });
+    assert.equal(d.can_edit_all, true);
+    const n = await R('resident_directory_save', { p_token: tok, p_id: null, p: { full_name: 'דיירת חדשה', apartment: '88', phone: '0541234567', role: 'tenant' } });
+    const nine = d.apartments.find((a) => a.number === '9').residents[0];
+    assert.ok(nine.phone, 'ועד רואה טלפונים');
+    await R('resident_directory_save', { p_token: tok, p_id: nine.id, p: { full_name: 'דייר תשע', email: 'nine@test.il', phone: nine.phone, role: 'tenant' } });
+    await rejects(R('resident_directory_save', { p_token: tok, p_id: nine.id, p: { full_name: 'דייר תשע', email: 'other@test.il' } }), /רק בניהול/);
+    await rejects(R('resident_directory_delete', { p_token: tok, p_id: nine.id }), /רק בניהול/);
+    assert.equal((await R('resident_directory_delete', { p_token: tok, p_id: n.id })).ok, true);
+    await rejects(R('resident_directory_delete', { p_token: tok5, p_id: nine.id }), /רק ועד הבית/);
+    const apt9 = d.apartments.find((a) => a.number === '9');
+    await R('resident_directory_set_occupancy', { p_token: tok, p_apartment_id: apt9.id, p_occupancy: 'rented' });
+    assert.equal((await R('resident_directory', { p_token: tok })).apartments.find((a) => a.number === '9').occupancy, 'rented');
+    await rejects(R('resident_directory_set_occupancy', { p_token: tok5, p_apartment_id: apt9.id, p_occupancy: 'owner' }), /רק ועד הבית/);
+    assert.equal((await A('admin_save_apartment', { p_id: null, p: { number: '901' } })).occupancy, 'unset', 'דירה חדשה: לא נבחר');
   });
 
   console.log('\nגיבוי ושחזור');

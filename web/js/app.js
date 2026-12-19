@@ -5,7 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
-import * as P from './portal.js?v=20261219b';
+import * as P from './portal.js?v=20261219d';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';
@@ -77,7 +77,7 @@ async function init() {
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'calendar' && !$('#modal-root .modal')) loadCalendar(false); });
 }
 
-const VIEWS = ['calendar', 'mine', 'rules', 'votes', 'receipts', 'tickets', 'bylaws', 'profile'];
+const VIEWS = ['calendar', 'mine', 'rules', 'votes', 'receipts', 'tickets', 'directory', 'bylaws', 'profile'];
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const vm = /^vote\/([0-9a-fA-F-]{36})$/.exec(h);
@@ -90,6 +90,7 @@ function route() {
   else if (S.view === 'receipts') P.showReceipts();
   else if (S.view === 'tickets') P.showTickets();
   else if (S.view === 'bylaws') P.showBylaws();
+  else if (S.view === 'directory') P.showDirectory();
   else if (S.view === 'profile') P.showProfile();
   else if (S.view === 'calendar') showCalendar();
   else if (S.view === 'mine') showMine();
@@ -112,10 +113,11 @@ ICONS.receipt = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" str
 ICONS.tool = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5a4 4 0 0 0 5 5L12 18l-3 3-3-3 3-3 7.5-7.5zM4 20l2-2"/></svg>';
 ICONS.more = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>';
 ICONS.user = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+ICONS.people = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.8 3 2.6 3.5 5.2"/></svg>';
 const navItems = () => (!S.me ? [] : [
   ['home', 'בית', ICONS.home, '#/'], ['calendar', 'מועדון דיירים', ICONS.cal, '#/calendar'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'],
   ['receipts', 'תשלומים', ICONS.receipt, '#/receipts'], ['tickets', 'פניות', ICONS.tool, '#/tickets'],
-  ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
+  ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['directory', 'אלפון', ICONS.people, '#/directory'], ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
 const BOTTOM = ['home', 'calendar', 'receipts', 'tickets'];
 const navLabel = (k, l) => (k === 'votes'
   ? html`${l}<span class="beta">BETA</span>${S.votePending ? html`<span class="vcount" title="הצבעות שממתינות לדירה שלכם">${S.votePending}</span>` : ''}` : l);
@@ -135,7 +137,7 @@ function renderChrome() {
     : '');
   mount($('#announce'), cfg.announcement ? html`<div class="announce"><div class="wrap"><span aria-hidden="true">📢</span><span>${cfg.announcement}</span></div></div>` : '');
   mount($('#footer'), html`${cfg.contact_info ? html`<p>${cfg.contact_info}</p>` : ''}<p>${cfg.building_name || 'נמל 12'} · האזור האישי של הדיירים</p>`);
-  const T = { votes: 'הצבעות', vote: 'הצבעות', mine: 'ההזמנות שלי', rules: 'תקנון', calendar: 'מועדון דיירים', receipts: 'תשלומים וקבלות', tickets: 'פניות', bylaws: 'תקנונים', profile: 'פרופיל', auth: 'כניסה' };
+  const T = { votes: 'הצבעות', vote: 'הצבעות', mine: 'ההזמנות שלי', rules: 'תקנון', calendar: 'מועדון דיירים', receipts: 'תשלומים וקבלות', tickets: 'פניות', directory: 'אלפון דיירים', bylaws: 'תקנונים', profile: 'פרופיל', auth: 'כניסה' };
   document.title = T[S.view] ? `${T[S.view]} | ${cfg.building_name || 'נמל 12'}` : `${cfg.building_name || 'נמל 12'} | האזור האישי`;
 }
 

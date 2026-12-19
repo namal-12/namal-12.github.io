@@ -3,7 +3,7 @@ import { html, raw, openModal, toast, copyText, HE_MONTHS, fmtDateShort, money, 
 
 export const METHODS = { transfer: 'העברה בנקאית', cash: 'מזומן', check: 'צ׳ק', bit: 'ביט', paybox: 'פייבוקס', credit: 'כרטיס אשראי', standing: 'הוראת קבע', other: 'אחר' };
 export const ROLES = { owner: 'בעל דירה', tenant: 'שוכר', family: 'בן/בת משפחה' };
-export const OCC = { owner: 'בעלים גרים', rented: 'מושכרת', vacant: 'ריקה' };
+export const OCC = { unset: 'לא נבחר', owner: 'בעלים גרים', rented: 'מושכרת', vacant: 'ריקה' };
 export const TSTATUS = { open: ['פתוחה', 'pending'], in_progress: ['בטיפול', 'pending'], resolved: ['טופלה', 'approved'], closed: ['סגורה', 'cancelled'] };
 export const TICKET_CATS = ['תקלה', 'ניקיון', 'מעלית', 'חשמל ותאורה', 'אינסטלציה', 'חניה', 'בטיחות', 'רעש / שכנים', 'הצעה', 'אחר'];
 
