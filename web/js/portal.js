@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219j';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219l';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -29,20 +29,21 @@ export function showAuth(note = '') {
   if (AUTH_TAB === 'register' && regOpen) {
     const needBC = cfg.registration_mode === 'code';
     mount(body, html`<form id="reg-form" novalidate>
-      <p class="muted small">ממלאים פעם אחת. אם הוועד כבר רשם אתכם, השתמשו באותו טלפון או אימייל והחשבון ישויך אליכם.</p>
+      <p class="muted small">ממלאים פעם אחת. שדות עם <b>*</b> הם חובה. אם הוועד כבר רשם אתכם, החשבון ישויך לרשומה שלכם בדירה.</p>
       <div class="seg" role="radiogroup">${Object.entries(ROLES).filter(([k]) => k !== 'family').map(([k, l], i) => html`<label><input type="radio" name="role" value="${k}" ${i === 0 ? 'checked' : ''}>${l}</label>`)}</div>
       <div class="grid2">
-        <label class="field"><span>שם מלא</span><input name="name" required maxlength="60" autocomplete="name"></label>
-        <label class="field"><span>מספר דירה</span><input name="apt" required maxlength="10" autocomplete="off"></label>
-        <label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr" required maxlength="120" autocomplete="email"></label>
-        <label class="field"><span>טלפון נייד</span><input name="phone" type="tel" dir="ltr" inputmode="tel" required maxlength="20" autocomplete="tel"></label>
-        <label class="field"><span>סיסמה (לפחות 8 תווים)</span><input name="pw" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-        <label class="field"><span>אימות סיסמה</span><input name="pw2" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
-        ${needBC ? html`<label class="field"><span>קוד הבניין</span><input name="bc" required maxlength="32" autocomplete="off"><span class="hint">פורסם ע"י הוועד בקבוצת הבניין.</span></label>` : ''}
+        <label class="field"><span>שם מלא *</span><input name="name" required maxlength="60" autocomplete="name"></label>
+        <label class="field"><span>מספר דירה *</span><input name="apt" required maxlength="10" autocomplete="off"></label>
+        <label class="field"><span>אימייל (לא חובה)</span><input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"><span class="hint">הכניסה לאתר היא עם הטלפון והסיסמה. האימייל משמש לקבלות ולשחזור סיסמה.</span></label>
+        <label class="field"><span>טלפון נייד *</span><input name="phone" type="tel" dir="ltr" inputmode="tel" required maxlength="20" autocomplete="tel"></label>
+        <label class="field"><span>סיסמה * (לפחות 8 תווים)</span><input name="pw" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+        <label class="field"><span>אימות סיסמה *</span><input name="pw2" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+        ${needBC ? html`<label class="field"><span>קוד הבניין *</span><input name="bc" required maxlength="32" autocomplete="off"><span class="hint">פורסם ע"י הוועד בקבוצת הבניין.</span></label>` : ''}
       </div>
       <button class="btn btn-primary btn-block" type="submit">הרשמה וכניסה</button></form>`);
     $('#reg-form').addEventListener('submit', async (e) => {
       e.preventDefault(); eb.classList.add('hidden'); const v = e.target.elements;
+      if (!v.name.value.trim() || !v.apt.value.trim() || !v.phone.value.trim() || !v.pw.value) return errBox(eb, 'יש למלא את כל שדות החובה (מסומנים ב-*)');
       if (v.pw.value !== v.pw2.value) return errBox(eb, 'הסיסמאות אינן תואמות');
       await busy(e.submitter, async () => {
         try {
@@ -80,7 +81,7 @@ export function showAuth(note = '') {
   } else {
     AUTH_TAB = 'login';
     mount(body, html`<form id="login-form" novalidate>
-      <label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr" required autocomplete="username" autofocus value="${localStorage.getItem('n12_email') || ''}"></label>
+      <label class="field"><span>טלפון נייד</span><input name="email" type="tel" inputmode="tel" dir="ltr" required autocomplete="username" autofocus placeholder="05X-XXXXXXX" value="${localStorage.getItem('n12_phone') || ''}"></label>
       <label class="field"><span>סיסמה</span><input name="pw" type="password" required autocomplete="current-password"></label>
       <button class="btn btn-primary btn-block" type="submit">כניסה</button>
       ${regOpen ? html`<p class="center muted small" style="margin:1rem 0 0">פעם ראשונה? <a href="#" data-act="atab" data-t="register">להרשמה</a></p>` : html`<p class="center muted small" style="margin:1rem 0 0">אין לכם חשבון? פנו לוועד הבית.</p>`}</form>`);
@@ -90,7 +91,7 @@ export function showAuth(note = '') {
         try {
           const r = await rpc('resident_login_email', { p_email: v.email.value.trim(), p_password: v.pw.value });
           if (!r.ok) return errBox(eb, r.message);
-          try { localStorage.setItem('n12_email', v.email.value.trim()); } catch { /* ignore */ }
+          try { localStorage.setItem('n12_phone', v.email.value.trim()); } catch { /* ignore */ }
           await C.loggedIn(r.token);
         } catch (ex) { errBox(eb, ex.message); }
       });
@@ -202,7 +203,7 @@ export async function showProfile() {
       <p class="muted small">דירה ${me.apartment} · ${ROLES[me.role] || ''} · ${me.verified ? '✔ חשבון מאושר' : 'ממתין לאישור הוועד'}. לשינוי דירה או סוג דייר פנו לוועד.</p>
       <div class="grid2"><label class="field"><span>שם מלא</span><input name="full_name" required maxlength="60" value="${me.full_name}"></label>
         <label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" required value="${me.phone || ''}"></label>
-        <label class="field"><span>אימייל (משמש לכניסה ולקבלות)</span><input name="email" type="email" dir="ltr" required value="${me.email || ''}"></label></div>
+        <label class="field"><span>אימייל (לא חובה, לכניסה ולקבלות)</span><input name="email" type="email" dir="ltr" value="${me.email || ''}"></label></div>
       <button class="btn btn-primary" type="submit">שמירה</button></form>
     <form class="card" id="cpf" style="max-width:620px;margin-top:1rem"><h2>שינוי סיסמה</h2>
       ${me.has_password ? html`<label class="field"><span>סיסמה נוכחית</span><input name="old" type="password" required autocomplete="current-password"></label>` : ''}

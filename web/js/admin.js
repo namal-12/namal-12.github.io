@@ -6,8 +6,8 @@ import {
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
 import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
-import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219j';
-import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219j';
+import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219l';
+import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219l';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
@@ -585,7 +585,7 @@ function residentModal(aptId, r) {
     if (b.dataset.x === 'verify') { m.close(); document.dispatchEvent(new CustomEvent('n12-verify', { detail: { id: full.id, on: !full.verified, name: full.full_name, apt: a.number } })); }
     if (b.dataset.x === 'block') { m.close(); blockRes(a, full); }
     if (b.dataset.x === 'pw') {
-      if (!full.email) return toast('הזינו אימייל לדייר ושמרו לפני הפקת סיסמה', 'err');
+      if (!full.email && !full.phone) return toast('הזינו אימייל או טלפון לדייר ושמרו לפני הפקת סיסמה', 'err');
       if (!(await confirmDialog({ title: `סיסמה זמנית ל${full.full_name}`, ok: 'הפקת סיסמה', body: 'תופק סיסמה חדשה והדייר ינותק מכל המכשירים. הוא יוכל להחליף אותה באזור האישי.' }))) return;
       try { const r2 = await A('admin_set_resident_password', { p_id: full.id }); m.close(); render(); pwModal(full, a, r2); } catch (ex) { err(ex); }
     }
@@ -596,8 +596,9 @@ function residentModal(aptId, r) {
     try { await A('admin_delete_resident', { p_id: full.id }); m.close(); toast('נמחק'); render(); } catch (ex) { toast(ex.message, 'err'); }
   });
 }
-function pwModal(r, a, { password, email }) {
-  const msg = `שלום ${r.full_name}, פרטי הכניסה לאזור האישי של הדיירים:\nכתובת: ${appBase()}\nאימייל: ${email}\nסיסמה זמנית: ${password}\nמומלץ להחליף את הסיסמה בכניסה הראשונה (פרופיל ← שינוי סיסמה).`;
+function pwModal(r, a, { password, email, login }) {
+  email = email || login;
+  const msg = `שלום ${r.full_name}, פרטי הכניסה לאזור האישי של הדיירים:\nכתובת: ${appBase()}\nאימייל או טלפון: ${email}\nסיסמה זמנית: ${password}\nמומלץ להחליף את הסיסמה בכניסה הראשונה (פרופיל ← שינוי סיסמה).`;
   const m = openModal(html`<div class="modal-head"><h2>סיסמה זמנית</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <div class="modal-body"><p><b>${r.full_name}</b> · דירה ${a.number} · <span class="ltr">${email}</span></p><div class="codebox">${password}</div>
       <div class="notice warn" style="margin-top:1rem">הסיסמה מוצגת <b>פעם אחת בלבד</b>. העבירו אותה לדייר עכשיו.</div></div>

@@ -25,7 +25,7 @@ async function rejects(p, re) {
 (async () => {
   console.log('מכין מסד נתונים נקי…');
   execSync(`runuser -u postgres -- psql -q -c "drop database if exists ${process.env.N12_DB}" -c "create database ${process.env.N12_DB}" 2>&1 || true`, { stdio: 'pipe' });
-  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql', 'supabase/008_parking.sql']) {
+  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql', 'supabase/008_parking.sql', 'supabase/009_optional_email.sql']) {
     const r = await runSql(fs.readFileSync(path.join(ROOT, f), 'utf8'));
     if (r.code !== 0) { console.error(f, r.err); process.exit(1); }
   }
@@ -224,6 +224,21 @@ async function rejects(p, re) {
     assert.equal(rows.length, 2, JSON.stringify(rows.map((x) => x.full_name)));
     const b = rows.find((x) => x.email === 'batel@test.il');
     assert.ok(b && b.has_account); assert.equal(b.full_name, 'בת אל שובל');
+  });
+
+  await test('הרשמה בלי אימייל וכניסה עם טלפון', async () => {
+    const r = await R('resident_signup', { p_apartment: '44', p_name: 'בלי מייל', p_email: '', p_phone: '052-444-4444', p_password: 'NoMail#Pass1' });
+    assert.equal(r.ok, true, r.message);
+    const me = await R('resident_me', { p_token: r.token }); assert.equal(me.email, null);
+    const l = await R('resident_login_email', { p_email: '0524444444', p_password: 'NoMail#Pass1' });
+    assert.equal(l.ok, true, l.message);
+    const bad = await R('resident_login_email', { p_email: '0524444444', p_password: 'wrong' });
+    assert.equal(bad.error, 'bad_credentials'); assert.match(bad.message, /הטלפון/);
+    const dup = await R('resident_signup', { p_apartment: '45', p_name: 'מישהו אחר', p_email: '', p_phone: '0524444444', p_password: 'Other#Pass12' });
+    assert.equal(dup.error, 'phone_taken');
+    const miss = await R('resident_signup', { p_apartment: '45', p_name: 'מישהו אחר', p_email: 'x@', p_phone: '0524444445', p_password: 'Other#Pass12' });
+    assert.equal(miss.ok, false);
+    await R('resident_update_profile', { p_token: r.token, p: { full_name: 'בלי מייל', phone: '0524444444', email: '' } });
   });
 
   console.log('\nאלפון דיירים');

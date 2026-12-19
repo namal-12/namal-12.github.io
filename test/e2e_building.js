@@ -16,7 +16,7 @@ const check = (name, ok, extra = '') => { if (ok) { passed++; console.log('  ✔
   // 1. דייר נרשם
   const r = await ctx();
   await r.goto(BASE); await r.waitForSelector('#login-form');
-  check('לא מחובר → מסך כניסה באימייל וסיסמה', await r.locator('#login-form [name=email]').count() === 1);
+  check('לא מחובר → מסך כניסה בטלפון וסיסמה', await r.locator('#login-form [name=email]').count() === 1);
   await r.click('.auth-card [data-act=atab][data-t=register]'); await r.waitForSelector('#reg-form');
   await r.click('#reg-form .seg label:has-text("שוכר")');
   await r.fill('[name=name]', 'בדיקה אוטומטית'); await r.fill('[name=apt]', '906'); await r.fill('[name=email]', email);
@@ -74,7 +74,7 @@ const check = (name, ok, extra = '') => { if (ok) { passed++; console.log('  ✔
   await r.goto(BASE + '#/profile'); await r.waitForSelector('#cpf');
   await r.fill('#cpf [name=old]', 'E2e#Pass1'); await r.fill('#cpf [name=pw]', 'E2e#Pass2'); await r.fill('#cpf [name=pw2]', 'E2e#Pass2'); await r.click('#cpf [type=submit]'); await r.waitForTimeout(700);
   await r.click('.userchip [data-act=logout]'); await r.waitForSelector('#login-form');
-  await r.fill('#login-form [name=email]', email); await r.fill('#login-form [name=pw]', 'E2e#Pass1'); await r.click('#login-form [type=submit]');
+  await r.fill('#login-form [name=email]', '054-777-0000'); await r.fill('#login-form [name=pw]', 'E2e#Pass1'); await r.click('#login-form [type=submit]');
   await r.waitForSelector('#au-err:not(.hidden)'); check('סיסמה ישנה נדחית', true);
   await r.fill('#login-form [name=pw]', 'E2e#Pass2'); await r.click('#login-form [type=submit]'); await r.waitForSelector('.tiles');
   check('כניסה עם הסיסמה החדשה', true);
