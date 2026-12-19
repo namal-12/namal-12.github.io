@@ -5,7 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
-import * as P from './portal.js?v=20261219i';
+import * as P from './portal.js?v=20261219j';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';

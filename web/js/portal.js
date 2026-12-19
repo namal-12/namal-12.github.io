@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219i';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219j';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -30,7 +30,7 @@ export function showAuth(note = '') {
     const needBC = cfg.registration_mode === 'code';
     mount(body, html`<form id="reg-form" novalidate>
       <p class="muted small">ממלאים פעם אחת. אם הוועד כבר רשם אתכם, השתמשו באותו טלפון או אימייל והחשבון ישויך אליכם.</p>
-      <div class="seg" role="radiogroup">${Object.entries(ROLES).map(([k, l], i) => html`<label><input type="radio" name="role" value="${k}" ${i === 0 ? 'checked' : ''}>${l}</label>`)}</div>
+      <div class="seg" role="radiogroup">${Object.entries(ROLES).filter(([k]) => k !== 'family').map(([k, l], i) => html`<label><input type="radio" name="role" value="${k}" ${i === 0 ? 'checked' : ''}>${l}</label>`)}</div>
       <div class="grid2">
         <label class="field"><span>שם מלא</span><input name="name" required maxlength="60" autocomplete="name"></label>
         <label class="field"><span>מספר דירה</span><input name="apt" required maxlength="10" autocomplete="off"></label>
