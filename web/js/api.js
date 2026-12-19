@@ -96,8 +96,10 @@ export const adminAuth = {
     const t = await this.token();
     await request('/auth/v1/user', { method: 'PUT', bearer: t, body: { password } });
   },
-  async resetPassword(email) {
-    await request('/auth/v1/recover', { body: { email } });
+  // redirectTo: לאן הקישור במייל יחזיר (חייב להופיע ב-Redirect URLs ב-Supabase, אחרת יחזור ל-Site URL)
+  async resetPassword(email, redirectTo) {
+    const q = redirectTo ? '?redirect_to=' + encodeURIComponent(redirectTo) : '';
+    await request('/auth/v1/recover' + q, { body: { email } });
   },
 };
 

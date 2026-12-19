@@ -613,4 +613,6 @@ onActions(document, {
   'print-page': () => window.print(),
 });
 
-init();
+// קישורי התחברות/איפוס סיסמה של מנהלים מ-Supabase שנחתו בדף הדיירים (Site URL = שורש האתר) – מעבירים לממשק הניהול.
+if (/(^#|&)(access_token|error)=/.test(location.hash)) location.replace('admin.html' + location.hash);
+else init();
