@@ -6,17 +6,17 @@ import {
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
 import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
-import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219a';
-import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219a';
+import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219b';
+import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219b';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
 const PAGES = [
-  ['dashboard', 'לוח בקרה'], ['residents', 'דירות ודיירים'], ['tickets', 'פניות דיירים'],
+  ['dashboard', 'לוח בקרה'],
+  ['-', 'דיירים וקהילה'], ['residents', 'דירות ודיירים'], ['tickets', 'פניות דיירים'], ['votes', 'הצבעות'], ['bylaws', 'תקנוני הבניין'],
   ['-', 'כספים'], ['incomes', 'הכנסות וקבלות'], ['expenses', 'הוצאות'], ['suppliers', 'ספקים'], ['reports', 'דוחות'],
   ['-', 'חדר דיירים'], ['bookings', 'הזמנות'], ['calendar', 'לוח שנה'], ['blocks', 'חסימות'], ['rules', 'תקנון חדר דיירים'],
-  ['-', 'קהילה'], ['bylaws', 'תקנוני הבניין'], ['votes', 'הצבעות'],
-  ['-', 'מערכת'], ['settings', 'הגדרות'], ['activity', 'יומן פעילות'], ['admins', 'מנהלים'], ['backup', 'גיבוי ושחזור'],
+  ['-', 'מערכת'], ['settings', 'הגדרות'], ['admins', 'מנהלים'], ['activity', 'יומן פעילות'], ['backup', 'גיבוי ושחזור'],
 ];
 const isOwner = () => S.me && S.me.role === 'owner';
 // שעה: מקבל 18:00, 18.00, 1800, 930, 9 (=09:00)
@@ -107,7 +107,8 @@ function route() {
   if (h === 'bookings' && /^\d{1,12}$/.test(deepNo || '')) { S.deep = deepNo; Object.assign(BF, { status: 'all', from: '', to: '', q: deepNo, offset: 0 }); history.replaceState(null, '', '#/bookings'); }
   S.page = PAGES.some(([k]) => k === h && k !== '-') ? h : 'dashboard';
   mount(app, html`<div class="admin-shell">
-    <nav class="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) => k === '-' ? html`<span class="navgrp">${l}</span>` :
+    <button class="navtoggle" type="button" data-act="navtoggle" aria-expanded="false" aria-controls="sidenav"><span aria-hidden="true">☰</span> תפריט<b>${(PAGES.find(([k]) => k === S.page) || [])[1]}</b>${S.pending || S.tickets ? html`<span class="cnt">${(S.pending || 0) + (S.tickets || 0)}</span>` : ''}</button>
+    <nav class="sidenav" id="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) => k === '-' ? html`<span class="navgrp">${l}</span>` :
       html`<button data-act="go" data-p="${k}" ${S.page === k ? raw('aria-current="page"') : ''}>${l}${k === 'votes' ? html`<span class="beta">BETA</span>` : ''}${k === 'bookings' && S.pending ? html`<span class="cnt" title="ממתינות לאישור">${S.pending}</span>` : ''}${k === 'tickets' && S.tickets ? html`<span class="cnt" title="פניות פתוחות">${S.tickets}</span>` : ''}</button>`)}</nav>
     <section id="page" aria-live="polite"></section></div>`);
   render();
@@ -502,12 +503,33 @@ function aptModal(a) {
       <label class="field"><span>אכלוס</span><select name="occupancy">${Object.entries(OCC).map(([k, l]) => html`<option value="${k}" ${(a?.occupancy || 'owner') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
       <label class="field"><span>דמי ועד חודשיים (₪)</span><input name="monthly_fee" type="number" min="0" step="0.01" inputmode="decimal" value="${a?.monthly_fee ?? ''}" placeholder="ריק = ברירת המחדל מההגדרות"></label></div>
       <label class="field"><span>הערות</span><input name="notes" maxlength="200" value="${a ? a.notes || '' : ''}"></label>
+      ${a ? '' : html`<h3 class="form-sec">דיירי הדירה</h3>
+      <div class="seg" role="radiogroup" aria-label="סוג הדיירים">${['owner', 'tenant'].map((k) => html`<label><input type="radio" name="role" value="${k}" ${k === 'owner' ? 'checked' : ''}>${ROLES[k]}</label>`)}</div>
+      <div class="grid2"><label class="field"><span>שם מלא</span><input name="rname" maxlength="80" autocomplete="off"></label>
+        <label class="field"><span>טלפון</span><input name="rphone" type="tel" dir="ltr" autocomplete="off"></label>
+        <label class="field"><span>אימייל</span><input name="remail" type="email" dir="ltr" autocomplete="off"></label>
+        <span></span>
+        <label class="field"><span>שם בן/בת הזוג</span><input name="sname" maxlength="80" autocomplete="off"></label>
+        <label class="field"><span>טלפון בן/בת הזוג</span><input name="sphone" type="tel" dir="ltr" autocomplete="off"></label></div>
+      <p class="muted small" style="margin:0">אפשר להשאיר ריק ולהוסיף דיירים אחר כך. דייר שיירשם בעצמו עם אותו אימייל או טלפון יקושר לרשומה הזו.</p>`}
       ${a ? html`<label class="check"><input type="checkbox" name="active" ${a.active ? 'checked' : ''}><span>דירה פעילה (בדירה מושבתת הדיירים לא יכולים להתחבר)</span></label>` : ''}</div>
-    <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${a ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דירה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
+    <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${a ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דירה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: a ? 'modal-sm' : 'modal-lg' });
+  if (!a) m.el.querySelectorAll('[name=role]').forEach((x) => x.addEventListener('change', () => { m.el.querySelector('[name=occupancy]').value = x.value === 'tenant' ? 'rented' : 'owner'; }));
   m.el.querySelector('#af').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
     const p = { number: f.number.value, floor: f.floor.value, occupancy: f.occupancy.value, monthly_fee: f.monthly_fee.value, notes: f.notes.value, active: a ? f.active.checked : true };
-    try { await A('admin_save_apartment', { p_id: a ? a.id : null, p }); m.close(); toast('נשמר'); render(); } catch (ex) { toast(ex.message, 'err'); }
+    const people = a ? [] : [[f.rname.value, f.rphone.value, f.remail.value], [f.sname.value, f.sphone.value, '']]
+      .map(([n, ph, em]) => ({ full_name: n.trim(), phone: ph.trim(), email: em.trim(), role: f.role.value })).filter((r) => r.full_name || r.phone || r.email);
+    if (people.some((r) => r.full_name.length < 2)) return toast('יש להזין שם מלא לכל דייר שמוסיפים', 'err');
+    let ap;
+    try { ap = await A('admin_save_apartment', { p_id: a ? a.id : null, p }); } catch (ex) { return toast(ex.message, 'err'); }
+    const failed = [];
+    for (const r of people) {
+      try { await A('admin_save_resident', { p_id: null, p: { ...r, apartment_id: ap.id } }); } catch (ex) { failed.push(`${r.full_name}: ${ex.message}`); }
+    }
+    m.close(); render();
+    if (failed.length) toast(`הדירה נשמרה, אבל חלק מהדיירים לא נוספו – ${failed.join(' · ')}`, 'err', 9000);
+    else toast(people.length ? `הדירה נשמרה עם ${people.length === 1 ? 'דייר אחד' : `${people.length} דיירים`}` : 'נשמר');
   });
   const del = m.el.querySelector('[data-del]');
   if (del) del.addEventListener('click', async () => {
@@ -773,7 +795,8 @@ const findB = (d) => { try { return JSON.parse(d.b); } catch { return null; } };
 
 onActions(document, {
   logout: async () => { await adminAuth.signOut(); S.me = null; showLogin('התנתקתם בהצלחה'); },
-  go: (d) => { location.hash = `#/${d.p}`; },
+  go: (d) => { $('#sidenav')?.classList.remove('open'); location.hash = `#/${d.p}`; },
+  navtoggle: (d, b) => { const n = $('#sidenav'); const on = n.classList.toggle('open'); b.setAttribute('aria-expanded', on); },
   newbooking: () => newBookingModal(),
   open: (d, t) => { const b = findB(t.dataset); if (b) bookingModal(b); },
   approve: (d) => setStatus(d.id, 'approved'),
