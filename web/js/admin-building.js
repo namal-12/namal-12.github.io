@@ -6,7 +6,7 @@ import {
 } from './common.js';
 import {
   METHODS, TSTATUS, receiptModal, incomeFor, periodsText, barsChart, waPhone, ymLabel,
-} from './finance.js?v=20261219g';
+} from './finance.js?v=20261219h';
 
 let X = null; // { S, err, render, appBase }
 export function initBuilding(ctx) { X = ctx; }

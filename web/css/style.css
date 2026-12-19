@@ -425,3 +425,4 @@ tr.tot td { font-weight: 800; border-top: 2px solid var(--line-strong); } td.neg
 .dir-row.mine b { color: var(--olive-d); }
 .seg-sm { margin: 0 0 .5rem; border-width: 1px; border-radius: 10px; } .seg-sm label { padding: .35rem .3rem; font-size: .85rem; }
 .chip.occ-unset { background: var(--gray-bg); color: var(--muted); }
+@media (max-width: 520px) { .userchip .pill { display: none; } .brand { flex: 0 1 auto; } }
