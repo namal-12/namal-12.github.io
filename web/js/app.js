@@ -5,7 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
-import * as P from './portal.js?v=20261219d';
+import * as P from './portal.js?v=20261219j';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';
@@ -117,7 +117,7 @@ ICONS.people = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stro
 const navItems = () => (!S.me ? [] : [
   ['home', 'בית', ICONS.home, '#/'], ['calendar', 'מועדון דיירים', ICONS.cal, '#/calendar'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'],
   ['receipts', 'תשלומים', ICONS.receipt, '#/receipts'], ['tickets', 'פניות', ICONS.tool, '#/tickets'],
-  ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['directory', 'אלפון', ICONS.people, '#/directory'], ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
+  ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['directory', 'רשימת דיירים', ICONS.people, '#/directory'], ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
 const BOTTOM = ['home', 'calendar', 'receipts', 'tickets'];
 const navLabel = (k, l) => (k === 'votes'
   ? html`${l}<span class="beta">BETA</span>${S.votePending ? html`<span class="vcount" title="הצבעות שממתינות לדירה שלכם">${S.votePending}</span>` : ''}` : l);
@@ -125,7 +125,10 @@ const navLabel = (k, l) => (k === 'votes'
 function renderChrome() {
   const cfg = S.cfg || {};
   const nav = navItems(), cur = S.view === 'vote' ? 'votes' : S.view;
-  mount($('#desknav'), html`${nav.filter(([k]) => k !== 'profile').map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}`);
+  const DESK = ['home', 'calendar', 'receipts', 'tickets'];
+  const deskMore = nav.length && !DESK.includes(cur);
+  mount($('#desknav'), html`${nav.filter(([k]) => DESK.includes(k)).map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}
+    ${nav.length ? html`<button data-act="more" ${deskMore ? raw('aria-current="page"') : ''}>עוד ▾${S.votePending ? html`<span class="vcount">${S.votePending}</span>` : ''}</button>` : ''}`);
   const bottom = nav.filter(([k]) => BOTTOM.includes(k));
   const moreOn = nav.length && !BOTTOM.includes(cur);
   $('#bottomnav').style.setProperty('--cols', bottom.length + (nav.length ? 1 : 0));
@@ -137,7 +140,7 @@ function renderChrome() {
     : '');
   mount($('#announce'), cfg.announcement ? html`<div class="announce"><div class="wrap"><span aria-hidden="true">📢</span><span>${cfg.announcement}</span></div></div>` : '');
   mount($('#footer'), html`${cfg.contact_info ? html`<p>${cfg.contact_info}</p>` : ''}<p>${cfg.building_name || 'נמל 12'} · האזור האישי של הדיירים</p>`);
-  const T = { votes: 'הצבעות', vote: 'הצבעות', mine: 'ההזמנות שלי', rules: 'תקנון', calendar: 'מועדון דיירים', receipts: 'תשלומים וקבלות', tickets: 'פניות', directory: 'אלפון דיירים', bylaws: 'תקנונים', profile: 'פרופיל', auth: 'כניסה' };
+  const T = { votes: 'הצבעות', vote: 'הצבעות', mine: 'ההזמנות שלי', rules: 'תקנון', calendar: 'מועדון דיירים', receipts: 'תשלומים וקבלות', tickets: 'פניות', directory: 'רשימת דיירים', bylaws: 'תקנונים', profile: 'פרופיל', auth: 'כניסה' };
   document.title = T[S.view] ? `${T[S.view]} | ${cfg.building_name || 'נמל 12'}` : `${cfg.building_name || 'נמל 12'} | האזור האישי`;
 }
 
@@ -559,6 +562,7 @@ onActions(document, {
     const items = navItems().filter(([k]) => !BOTTOM.includes(k));
     const m = openModal(html`<div class="modal-head"><h2>תפריט</h2><button class="x" data-close aria-label="סגירה">×</button></div>
       <div class="modal-body"><div class="menu-list">${items.map(([k, l, ic, h]) => html`<a href="${h}" data-close>${raw(ic)}<span>${navLabel(k, l)}</span></a>`)}
+        ${S.me?.is_committee ? html`<a href="admin.html">${raw(ICONS.tool)}<span>ניהול הבניין ↗</span></a>` : ''}
         <button data-act="logout" data-close>${raw(ICONS.user)}<span>יציאה</span></button></div></div>`, { cls: 'modal-sm', label: 'תפריט' });
     return m;
   },
