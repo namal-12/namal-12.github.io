@@ -5,7 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
-import * as P from './portal.js?v=20261219e';
+import * as P from './portal.js?v=20261219g';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';
@@ -125,7 +125,10 @@ const navLabel = (k, l) => (k === 'votes'
 function renderChrome() {
   const cfg = S.cfg || {};
   const nav = navItems(), cur = S.view === 'vote' ? 'votes' : S.view;
-  mount($('#desknav'), html`${nav.filter(([k]) => k !== 'profile').map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}`);
+  const DESK = ['home', 'calendar', 'receipts', 'tickets'];
+  const deskMore = nav.length && !DESK.includes(cur);
+  mount($('#desknav'), html`${nav.filter(([k]) => DESK.includes(k)).map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}
+    ${nav.length ? html`<button data-act="more" ${deskMore ? raw('aria-current="page"') : ''}>עוד ▾${S.votePending ? html`<span class="vcount">${S.votePending}</span>` : ''}</button>` : ''}`);
   const bottom = nav.filter(([k]) => BOTTOM.includes(k));
   const moreOn = nav.length && !BOTTOM.includes(cur);
   $('#bottomnav').style.setProperty('--cols', bottom.length + (nav.length ? 1 : 0));
@@ -559,6 +562,7 @@ onActions(document, {
     const items = navItems().filter(([k]) => !BOTTOM.includes(k));
     const m = openModal(html`<div class="modal-head"><h2>תפריט</h2><button class="x" data-close aria-label="סגירה">×</button></div>
       <div class="modal-body"><div class="menu-list">${items.map(([k, l, ic, h]) => html`<a href="${h}" data-close>${raw(ic)}<span>${navLabel(k, l)}</span></a>`)}
+        ${S.me?.is_committee ? html`<a href="admin.html">${raw(ICONS.tool)}<span>ניהול הבניין ↗</span></a>` : ''}
         <button data-act="logout" data-close>${raw(ICONS.user)}<span>יציאה</span></button></div></div>`, { cls: 'modal-sm', label: 'תפריט' });
     return m;
   },

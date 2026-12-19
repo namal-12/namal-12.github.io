@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219e';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219g';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -114,6 +114,7 @@ export async function showHome() {
       <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>אלפון דיירים</b><span>רשימת הדיירים לפי דירה</span></a>
       <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
       ${S().cfg?.voting_enabled ? html`<a class="tile" href="#/votes"><span class="t-ic">🗳️</span><b>הצבעות</b><span>${S().votePending ? `${S().votePending} ממתינות להצבעה` : 'הצבעות הבניין'}</span></a>` : ''}
+      ${me.is_committee ? html`<a class="tile" href="admin.html"><span class="t-ic">🛡️</span><b>ניהול הבניין</b><span>פניות, כספים, דיירים והגדרות</span></a>` : ''}
       <a class="tile" href="#/profile"><span class="t-ic">👤</span><b>הפרופיל שלי</b><span>פרטים ושינוי סיסמה</span></a>
     </div>
     ${me.verified && h.paid ? html`<div class="card"><div class="row-wrap"><h2 class="grow" style="margin:0">ועד בית ${h.year}</h2>${Number(h.fee) ? html`<span class="muted">${money(h.fee)} לחודש</span>` : ''}</div>

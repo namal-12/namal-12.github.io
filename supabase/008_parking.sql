@@ -161,6 +161,18 @@ begin
   return jsonb_build_object('ok', true, 'parking', ap.parking);
 end $$;
 
+-- הדייר הוא חבר ועד (האימייל שלו של מנהל פעיל) – להצגת קישור לניהול באזור האישי
+create or replace function resident_me(p_token text)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare r residents; a apartments;
+begin
+  r := _need_resident(p_token);
+  select * into a from apartments where id = r.apartment_id;
+  return jsonb_build_object('id', r.id, 'full_name', r.full_name, 'phone', r.phone, 'email', r.email, 'role', r.role,
+                            'apartment', a.number, 'floor', a.floor, 'parking', a.parking, 'blocked', r.blocked, 'verified', r.verified,
+                            'has_password', r.password_hash is not null, 'is_committee', _directory_editor(r));
+end $$;
+
 -- -----------------------------------------------------------------------------
 --  הרשאות
 -- -----------------------------------------------------------------------------

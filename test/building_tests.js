@@ -238,6 +238,8 @@ async function rejects(p, re) {
     const tok = (await R('resident_login_email', { p_email: 'owner@test.il', p_password: 'Owner#Pass1' })).token;
     const d = await R('resident_directory', { p_token: tok });
     assert.equal(d.can_edit_all, true);
+    assert.equal((await R('resident_me', { p_token: tok })).is_committee, true);
+    assert.equal((await R('resident_me', { p_token: tok5 })).is_committee, false);
     const n = await R('resident_directory_save', { p_token: tok, p_id: null, p: { full_name: 'דיירת חדשה', apartment: '88', phone: '0541234567', role: 'tenant' } });
     const nine = d.apartments.find((a) => a.number === '9').residents[0];
     assert.ok(nine.phone, 'ועד רואה טלפונים');
