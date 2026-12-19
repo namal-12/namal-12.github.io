@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219k';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219l';
 import { bookingTimeText, badge } from './common.js';
 
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
@@ -34,7 +34,7 @@ export function showAuth(note = '') {
       <div class="grid2">
         <label class="field"><span>שם מלא *</span><input name="name" required maxlength="60" autocomplete="name"></label>
         <label class="field"><span>מספר דירה *</span><input name="apt" required maxlength="10" autocomplete="off"></label>
-        <label class="field"><span>אימייל (לא חובה)</span><input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"><span class="hint">בלי אימייל נכנסים עם הטלפון, ושחזור סיסמה נעשה דרך הוועד.</span></label>
+        <label class="field"><span>אימייל (לא חובה)</span><input name="email" type="email" dir="ltr" maxlength="120" autocomplete="email"><span class="hint">הכניסה לאתר היא עם הטלפון והסיסמה. האימייל משמש לקבלות ולשחזור סיסמה.</span></label>
         <label class="field"><span>טלפון נייד *</span><input name="phone" type="tel" dir="ltr" inputmode="tel" required maxlength="20" autocomplete="tel"></label>
         <label class="field"><span>סיסמה * (לפחות 8 תווים)</span><input name="pw" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
         <label class="field"><span>אימות סיסמה *</span><input name="pw2" type="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
@@ -81,7 +81,7 @@ export function showAuth(note = '') {
   } else {
     AUTH_TAB = 'login';
     mount(body, html`<form id="login-form" novalidate>
-      <label class="field"><span>אימייל או טלפון</span><input name="email" type="text" dir="ltr" required autocomplete="username" autofocus value="${localStorage.getItem('n12_email') || ''}"></label>
+      <label class="field"><span>טלפון נייד</span><input name="email" type="tel" inputmode="tel" dir="ltr" required autocomplete="username" autofocus placeholder="05X-XXXXXXX" value="${localStorage.getItem('n12_phone') || ''}"></label>
       <label class="field"><span>סיסמה</span><input name="pw" type="password" required autocomplete="current-password"></label>
       <button class="btn btn-primary btn-block" type="submit">כניסה</button>
       ${regOpen ? html`<p class="center muted small" style="margin:1rem 0 0">פעם ראשונה? <a href="#" data-act="atab" data-t="register">להרשמה</a></p>` : html`<p class="center muted small" style="margin:1rem 0 0">אין לכם חשבון? פנו לוועד הבית.</p>`}</form>`);
@@ -91,7 +91,7 @@ export function showAuth(note = '') {
         try {
           const r = await rpc('resident_login_email', { p_email: v.email.value.trim(), p_password: v.pw.value });
           if (!r.ok) return errBox(eb, r.message);
-          try { localStorage.setItem('n12_email', v.email.value.trim()); } catch { /* ignore */ }
+          try { localStorage.setItem('n12_phone', v.email.value.trim()); } catch { /* ignore */ }
           await C.loggedIn(r.token);
         } catch (ex) { errBox(eb, ex.message); }
       });
