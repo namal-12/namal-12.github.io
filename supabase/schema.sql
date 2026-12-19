@@ -4468,6 +4468,125 @@ begin
                             'has_password', r.password_hash is not null, 'is_committee', _directory_editor(r));
 end $$;
 
+-- הרשמה: דייר שכבר רשום בדירה לפי שם (גם בלי טלפון/אימייל) מקבל את החשבון, ורשומות כפולות נמחקות
+create or replace function _norm_name(p text)
+returns text language sql immutable set search_path = public as $$
+  select btrim(regexp_replace(regexp_replace(lower(coalesce(p, '')), '[-–־''"`׳״.,()]', ' ', 'g'), '\s+', ' ', 'g'));
+$$;
+
+create or replace function resident_signup(p_apartment text, p_name text, p_email text, p_phone text, p_password text,
+                                           p_role text default 'owner', p_building_code text default null)
+returns jsonb language plpgsql volatile security definer set search_path = public, extensions as $$
+declare
+  v_mode text := _setting('registration_mode', 'open');
+  v_apt_txt text := btrim(coalesce(p_apartment, ''));
+  v_name text := btrim(coalesce(p_name, ''));
+  v_email text := lower(btrim(coalesce(p_email, '')));
+  v_phone text := _norm_phone(p_phone);
+  v_role text := coalesce(nullif(btrim(coalesce(p_role, '')), ''), 'owner');
+  v_key text; v_n int; v_apt apartments; r residents; v_dup uuid;
+begin
+  if v_mode = 'off' then
+    return jsonb_build_object('ok', false, 'error', 'closed', 'message', 'ההרשמה העצמית אינה פתוחה. פנו לוועד הבית.');
+  end if;
+  if v_apt_txt !~ '^[0-9A-Za-zא-ת][0-9A-Za-zא-ת/-]{0,9}$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid', 'message', 'מספר הדירה אינו תקין');
+  end if;
+  if char_length(v_name) not between 2 and 60 then
+    return jsonb_build_object('ok', false, 'error', 'invalid', 'message', 'יש להזין שם מלא (2-60 תווים)');
+  end if;
+  if not _valid_email(v_email) then
+    return jsonb_build_object('ok', false, 'error', 'invalid', 'message', 'כתובת האימייל אינה תקינה');
+  end if;
+  if v_phone !~ '^\+?[0-9]{9,14}$' then
+    return jsonb_build_object('ok', false, 'error', 'invalid', 'message', 'מספר הטלפון אינו תקין');
+  end if;
+  if v_role not in ('owner','tenant','family') then
+    return jsonb_build_object('ok', false, 'error', 'invalid', 'message', 'יש לבחור בעל דירה / שוכר');
+  end if;
+  if _weak_password(p_password) then
+    return jsonb_build_object('ok', false, 'error', 'weak_password', 'message', 'הסיסמה חייבת להכיל לפחות 8 תווים ולא להיות פשוטה מדי');
+  end if;
+
+  delete from login_attempts where at < now() - interval '1 day';
+  select count(*) into v_n from login_attempts where key = 'reg:*' and at > now() - interval '1 hour';
+  if v_n >= 40 then
+    return jsonb_build_object('ok', false, 'error', 'rate', 'message', 'בוצעו יותר מדי הרשמות. נסו שוב מאוחר יותר.');
+  end if;
+  v_key := 'reg:' || lower(v_apt_txt);
+  select count(*) into v_n from login_attempts where key = v_key and at > now() - interval '1 hour';
+  if v_n >= 8 then
+    return jsonb_build_object('ok', false, 'error', 'rate', 'message', 'בוצעו יותר מדי ניסיונות עבור דירה זו. נסו שוב בעוד שעה או פנו לוועד.');
+  end if;
+  if v_mode = 'code' then
+    select count(*) into v_n from login_attempts where key = 'regcode:*' and not ok and at > now() - interval '15 minutes';
+    if v_n >= 10 then
+      return jsonb_build_object('ok', false, 'error', 'locked', 'message', 'יותר מדי ניסיונות עם קוד בניין שגוי. נסו שוב בעוד 15 דקות.');
+    end if;
+    if _setting('building_code') = '' or btrim(coalesce(p_building_code, '')) <> _setting('building_code') then
+      insert into login_attempts(key, ok) values ('regcode:*', false);
+      return jsonb_build_object('ok', false, 'error', 'bad_building_code', 'message', 'קוד הבניין שגוי');
+    end if;
+  end if;
+  insert into login_attempts(key, ok) values ('reg:*', true), (v_key, true);
+
+  if exists (select 1 from residents x where lower(x.email) = v_email and x.password_hash is not null) then
+    return jsonb_build_object('ok', false, 'error', 'email_taken',
+      'message', 'כתובת האימייל כבר רשומה במערכת. התחברו עם הסיסמה, או השתמשו ב"שכחתי סיסמה".');
+  end if;
+
+  select * into v_apt from apartments where lower(number) = lower(v_apt_txt);
+  if found and not v_apt.active then
+    return jsonb_build_object('ok', false, 'error', 'closed', 'message', 'הדירה אינה פעילה. פנו לוועד הבית.');
+  end if;
+  if not found then insert into apartments(number) values (v_apt_txt) returning * into v_apt; end if;
+
+  -- דייר שכבר קיים ברשימה (לפי אימייל או טלפון) ועדיין אין לו חשבון – משייכים אליו את החשבון
+  select * into r from residents x
+   where x.apartment_id = v_apt.id and x.password_hash is null
+     and (lower(x.email) = v_email or _norm_phone(x.phone) = v_phone or _norm_name(x.full_name) = _norm_name(v_name))
+   order by (lower(x.email) = v_email) desc nulls last, (_norm_phone(x.phone) = v_phone) desc nulls last, x.created_at limit 1;
+  if found and r.blocked then
+    return jsonb_build_object('ok', false, 'error', 'blocked', 'message', 'החשבון נחסם. פנו לוועד הבית.');
+  end if;
+  if exists (select 1 from residents x where lower(x.email) = v_email and x.id is distinct from r.id) then
+    return jsonb_build_object('ok', false, 'error', 'email_taken', 'message', 'כתובת האימייל כבר משויכת לדייר אחר. פנו לוועד הבית.');
+  end if;
+
+  if r.id is null then
+    select count(*) into v_n from residents where apartment_id = v_apt.id;
+    if v_n >= 8 then
+      return jsonb_build_object('ok', false, 'error', 'full', 'message', 'כבר נרשמו מספר רב של דיירים לדירה זו. פנו לוועד הבית.');
+    end if;
+    insert into residents(apartment_id, full_name, phone, email, role, code_hash, password_hash, registered_at)
+    values (v_apt.id, v_name, v_phone, v_email, v_role, _hash_code(_gen_code()), crypt(p_password, gen_salt('bf', 10)), now())
+    returning * into r;
+  else
+    -- שיוך חשבון מבטל את האימות הקודם (הוועד מאשר מחדש) – הגנה מפני השתלטות על רשומת דייר
+    update residents set full_name = v_name, phone = v_phone, email = v_email, role = v_role,
+           code_hash = _hash_code(_gen_code()), code_changed_at = now(),
+           password_hash = crypt(p_password, gen_salt('bf', 10)), registered_at = now()
+     where id = r.id returning * into r;
+    delete from sessions where resident_id = r.id;
+  end if;
+
+  -- רשומות כפולות של אותו דייר באותה דירה (אותו שם, בלי חשבון) – מעבירים את ההיסטוריה ומוחקים
+  for v_dup in select x.id from residents x
+                where x.apartment_id = v_apt.id and x.id <> r.id and x.password_hash is null
+                  and _norm_name(x.full_name) = _norm_name(v_name)
+  loop
+    update bookings set resident_id = r.id where resident_id = v_dup;
+    update poll_participation set resident_id = r.id where resident_id = v_dup;
+    update incomes set resident_id = r.id where resident_id = v_dup;
+    update tickets set resident_id = r.id where resident_id = v_dup;
+    delete from residents where id = v_dup;
+  end loop;
+
+  perform _log('resident', 'דירה ' || v_apt.number || ' – ' || v_name, 'resident.signup', 'resident', r.id::text,
+               jsonb_build_object('apartment', v_apt.number, 'role', v_role, 'mode', v_mode));
+  return jsonb_build_object('ok', true, 'token', _resident_session(r));
+end $$;
+
 -- -----------------------------------------------------------------------------
 --  הרשאות
 -- -----------------------------------------------------------------------------

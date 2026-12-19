@@ -213,6 +213,19 @@ async function rejects(p, re) {
     assert.ok(Number((await runSql(`select count(*) from notification_outbox where kind='ticket_new'`)).out) >= 1);
   });
 
+  await test('הרשמה מתחברת לדייר קיים לפי שם ומוחקת כפילות', async () => {
+    const apt = await A('admin_save_apartment', { p_id: null, p: { number: '39' } });
+    await A('admin_save_resident', { p_id: null, p: { apartment_id: apt.id, full_name: 'בת-אל שובל' } });
+    await A('admin_save_resident', { p_id: null, p: { apartment_id: apt.id, full_name: 'בת אל  שובל' } });
+    await A('admin_save_resident', { p_id: null, p: { apartment_id: apt.id, full_name: 'עמרי שובל' } });
+    const r = await R('resident_signup', { p_apartment: '39', p_name: 'בת אל שובל', p_email: 'batel@test.il', p_phone: '0509111345', p_password: 'Batel#Pass1' });
+    assert.equal(r.ok, true, r.message);
+    const rows = (await A('admin_list_apartments')).find((a) => a.number === '39').residents;
+    assert.equal(rows.length, 2, JSON.stringify(rows.map((x) => x.full_name)));
+    const b = rows.find((x) => x.email === 'batel@test.il');
+    assert.ok(b && b.has_account); assert.equal(b.full_name, 'בת אל שובל');
+  });
+
   console.log('\nאלפון דיירים');
   await test('אלפון: דייר לא מאומת לא רואה, דייר מאומת רואה ועורך רק את עצמו', async () => {
     const ed = await R('resident_signup', { p_apartment: '12', p_name: 'חבר ועד', p_email: 'owner@test.il', p_phone: '0521112222', p_password: 'Owner#Pass1' });
