@@ -32,6 +32,12 @@ const appBase = () => location.href.replace(/admin\.html.*$/, '').replace(/[#?].
 // ------------------------------------------------------------------ אתחול והתחברות
 async function boot() {
   if (!isConfigured) { mount(app, html`<div class="wrap"><div class="card login-box"><h1>האתר טרם הוגדר</h1><p>יש להזין את פרטי Supabase בקובץ <code>web/config.js</code>.</p></div></div>`); return; }
+  if (/(^#|&)error=/.test(location.hash)) {
+    const p = new URLSearchParams(location.hash.slice(1)); history.replaceState(null, '', location.pathname);
+    return showLogin(p.get('error_code') === 'otp_expired'
+      ? 'קישור האיפוס כבר נוצל או שפג תוקפו. הזינו אימייל ולחצו "שכחתי סיסמה" לקבלת קישור חדש.'
+      : 'הקישור מהמייל לא תקין. נסו לבקש קישור חדש.');
+  }
   const rec = adminAuth.adopt(location.hash);
   if (rec) { history.replaceState(null, '', location.pathname); if (rec === 'recovery') return showNewPassword(); }
   if (!adminAuth.session) return showLogin();
@@ -60,7 +66,7 @@ function showLogin(msg = '') {
   $('#lf-forgot').addEventListener('click', async (e) => {
     e.preventDefault();
     const em = $('#lf-email').value.trim(); if (!em) { eb.textContent = 'הזינו את כתובת האימייל ולחצו שוב'; eb.classList.remove('hidden'); return; }
-    try { await adminAuth.resetPassword(em); toast('אם האימייל קיים במערכת, נשלח אליו קישור לאיפוס סיסמה'); } catch (ex) { toast(ex.message, 'err'); }
+    try { await adminAuth.resetPassword(em, location.origin + location.pathname); toast('אם האימייל קיים במערכת, נשלח אליו קישור לאיפוס סיסמה'); } catch (ex) { toast(ex.message, 'err'); }
   });
 }
 
