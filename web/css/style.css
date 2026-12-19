@@ -426,3 +426,4 @@ tr.tot td { font-weight: 800; border-top: 2px solid var(--line-strong); } td.neg
 .seg-sm { margin: 0 0 .5rem; border-width: 1px; border-radius: 10px; } .seg-sm label { padding: .35rem .3rem; font-size: .85rem; }
 .chip.occ-unset { background: var(--gray-bg); color: var(--muted); }
 @media (max-width: 520px) { .userchip .pill { display: none; } .brand { flex: 0 1 auto; } }
+.tile.soon { background: #f1f0ec; color: var(--muted); cursor: not-allowed; filter: grayscale(1); opacity: .75; } .tile.soon:hover { box-shadow: none; transform: none; } .tile.soon span:last-child { font-size: .8rem; font-weight: 700; }

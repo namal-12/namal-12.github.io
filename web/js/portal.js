@@ -1,9 +1,11 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219l';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219m';
 import { bookingTimeText, badge } from './common.js';
 
+// תשלומים/קבלות ופניות לוועד – עדיין לא פתוחים לדיירים (מוצג "בקרוב")
+const SOON = true;
 let C = null; // { S, view, authed, fail, renderChrome, route, loggedIn }
 export function initPortal(ctx) { C = ctx; }
 const S = () => C.S;
@@ -104,13 +106,11 @@ export async function showHome() {
   spin();
   let h; try { h = await C.authed('resident_home'); } catch (e) { return C.fail(e); }
   const me = h.me; S().me = me;
-  const [, mm] = h.ym.split('-').map(Number);
-  const paidNow = h.paid && h.paid[h.ym];
   mount(C.view, html`<div class="home-hello"><h1>שלום ${me.full_name.split(' ')[0]} 👋</h1><p class="muted">דירה ${me.apartment}${me.floor ? ` · קומה ${me.floor}` : ''} · ${ROLES[me.role] || ''}</p></div>
-    ${!me.verified ? html`<div class="notice warn">החשבון שלכם ממתין לאישור ועד הבית. אחרי האישור תוכלו לראות את הקבלות של הדירה ולהצביע. כל שאר האפשרויות זמינות כבר עכשיו.</div>` : ''}
+    ${!me.verified ? html`<div class="notice warn">החשבון שלכם ממתין לאישור ועד הבית. אחרי האישור תוכלו לראות את רשימת הדיירים ולהצביע. כל שאר האפשרויות זמינות כבר עכשיו.</div>` : ''}
     <div class="tiles">
-      <a class="tile" href="#/receipts"><span class="t-ic">🧾</span><b>תשלומים וקבלות</b><span>${!me.verified ? 'ממתין לאישור' : paidNow ? `${HE_MONTHS[mm - 1]} שולם ✓` : `${HE_MONTHS[mm - 1]} טרם שולם`}</span></a>
-      <a class="tile" href="#/tickets"><span class="t-ic">🛠️</span><b>פניות לוועד</b><span>${h.tickets_open ? `${h.tickets_open} פתוחות${h.tickets_replied ? ` · ${h.tickets_replied} עם תגובה חדשה` : ''}` : 'פתיחת פנייה / דיווח על תקלה'}</span></a>
+      <div class="tile soon" aria-disabled="true"><span class="t-ic">🧾</span><b>תשלומים וקבלות</b><span>בקרוב</span></div>
+      <div class="tile soon" aria-disabled="true"><span class="t-ic">🛠️</span><b>פניות לוועד</b><span>בקרוב</span></div>
       <a class="tile" href="#/calendar"><span class="t-ic">📅</span><b>מועדון דיירים</b><span>${h.upcoming.length ? `${h.upcoming.length} הזמנות קרובות` : 'לוח שנה והזמנה'}</span></a>
       <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>רשימת דיירים</b><span>הדיירים לפי דירה</span></a>
       <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
@@ -118,15 +118,14 @@ export async function showHome() {
       ${me.is_committee ? html`<a class="tile" href="admin.html"><span class="t-ic">🛡️</span><b>ניהול הבניין</b><span>פניות, כספים, דיירים והגדרות</span></a>` : ''}
       <a class="tile" href="#/profile"><span class="t-ic">👤</span><b>הפרופיל שלי</b><span>פרטים ושינוי סיסמה</span></a>
     </div>
-    ${me.verified && h.paid ? html`<div class="card"><div class="row-wrap"><h2 class="grow" style="margin:0">ועד בית ${h.year}</h2>${Number(h.fee) ? html`<span class="muted">${money(h.fee)} לחודש</span>` : ''}</div>
-      ${monthChips(h.year, h.paid, h.ym)}
-      ${h.last_receipt ? html`<p class="muted small" style="margin:.6rem 0 0">תשלום אחרון: ${money(h.last_receipt.amount)} ב-${fmtDateShort(h.last_receipt.income_date)} (קבלה #${h.last_receipt.receipt_no}) · <a href="#/receipts">לכל הקבלות</a></p>` : ''}</div>` : ''}
     ${h.upcoming.length ? html`<div class="card"><h2>ההזמנות הקרובות שלי</h2>${h.upcoming.map((b) => html`<div class="res-row"><div class="grow"><b>${fmtDateLong(b.event_date)}</b><br><span class="muted small">${bookingTimeText(b)} · ${b.event_type}</span></div>${badge(b)}</div>`)}
       <a class="btn btn-ghost btn-sm" href="#/mine">לכל ההזמנות</a></div>` : ''}`);
 }
 
 // ============================================================ קבלות
+const soonPage = (title) => mount(C.view, html`<div class="page-head"><h1>${title}</h1></div><div class="card empty"><p style="margin:0">בקרוב</p></div>`);
 export async function showReceipts() {
+  if (SOON) return soonPage('תשלומים וקבלות');
   spin();
   let r; try { r = await C.authed('resident_receipts'); } catch (e) { return C.fail(e); }
   if (!r.verified) {
@@ -146,6 +145,7 @@ export async function showReceipts() {
 
 // ============================================================ פניות
 export async function showTickets() {
+  if (SOON) return soonPage('פניות לוועד');
   spin();
   let list; try { list = await C.authed('resident_tickets'); } catch (e) { return C.fail(e); }
   S().tickets = list;
@@ -188,9 +188,9 @@ export async function showBylaws() {
   let list, rules; try { [list, rules] = await Promise.all([C.authed('resident_bylaws'), rpc('get_rules')]); } catch (e) { return C.fail(e); }
   const items = (b) => html`<ol>${b.body.split(/\r?\n/).map((x) => x.trim()).filter(Boolean).map((x) => html`<li>${x}</li>`)}</ol>`;
   mount(C.view, html`<div class="page-head"><h1>תקנוני הבניין</h1><button class="btn btn-outline" data-act="print-page">הדפסה</button></div>
-    ${list.map((b) => html`<details class="card bylaw" open><summary><h2>${b.title}</h2>${b.category ? html`<span class="chip">${b.category}</span>` : ''}</summary>
+    ${list.map((b) => html`<details class="card bylaw"><summary><h2>${b.title}</h2>${b.category ? html`<span class="chip">${b.category}</span>` : ''}</summary>
       <div class="rules">${items(b)}<p class="muted small">עודכן ${fmtDateTimeIL(b.updated_at)}</p></div></details>`)}
-    <details class="card bylaw" ${list.length ? '' : 'open'}><summary><h2>תקנון חדר הדיירים</h2><span class="chip">מועדון דיירים</span></summary>
+    <details class="card bylaw"><summary><h2>תקנון חדר הדיירים</h2><span class="chip">מועדון דיירים</span></summary>
       <div class="rules"><ol>${rules.items.map((x) => html`<li>${x}</li>`)}</ol><p class="muted small">גרסה ${rules.version} · עודכן ${fmtDateTimeIL(rules.created_at)}</p></div></details>`);
 }
 
