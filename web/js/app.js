@@ -5,7 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
-import * as P from './portal.js?v=20261219l';
+import * as P from './portal.js?v=20261219m';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';
@@ -116,16 +116,15 @@ ICONS.user = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke
 ICONS.people = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5.5 6.5-5.5s5.5 2 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.8 3 2.6 3.5 5.2"/></svg>';
 const navItems = () => (!S.me ? [] : [
   ['home', 'בית', ICONS.home, '#/'], ['calendar', 'מועדון דיירים', ICONS.cal, '#/calendar'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'],
-  ['receipts', 'תשלומים', ICONS.receipt, '#/receipts'], ['tickets', 'פניות', ICONS.tool, '#/tickets'],
   ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['directory', 'רשימת דיירים', ICONS.people, '#/directory'], ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
-const BOTTOM = ['home', 'calendar', 'receipts', 'tickets'];
+const BOTTOM = ['home', 'calendar', 'directory', 'bylaws'];
 const navLabel = (k, l) => (k === 'votes'
   ? html`${l}<span class="beta">BETA</span>${S.votePending ? html`<span class="vcount" title="הצבעות שממתינות לדירה שלכם">${S.votePending}</span>` : ''}` : l);
 
 function renderChrome() {
   const cfg = S.cfg || {};
   const nav = navItems(), cur = S.view === 'vote' ? 'votes' : S.view;
-  const DESK = ['home', 'calendar', 'receipts', 'tickets'];
+  const DESK = ['home', 'calendar', 'directory', 'bylaws'];
   const deskMore = nav.length && !DESK.includes(cur);
   mount($('#desknav'), html`${nav.filter(([k]) => DESK.includes(k)).map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}
     ${nav.length ? html`<button data-act="more" ${deskMore ? raw('aria-current="page"') : ''}>עוד ▾${S.votePending ? html`<span class="vcount">${S.votePending}</span>` : ''}</button>` : ''}`);

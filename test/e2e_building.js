@@ -25,11 +25,12 @@ const check = (name, ok, extra = '') => { if (ok) { passed++; console.log('  ✔
   check('הרשמה → עמוד אישי', (await r.innerText('.home-hello')).includes('דירה 906'));
   check('חשבון חדש ממתין לאישור', (await r.innerText('#view')).includes('ממתין לאישור'));
 
-  // 2. פנייה
-  await r.goto(BASE + '#/tickets'); await r.waitForSelector('[data-act=tnew]'); await r.click('[data-act=tnew]');
-  await r.fill('#tk [name=subject]', 'דלת הכניסה לא ננעלת'); await r.fill('#tk [name=body]', 'הדלת הראשית נשארת פתוחה'); await r.click('#tk [type=submit]');
-  await r.waitForSelector('.rc-row:has-text("דלת הכניסה")');
-  check('דייר פותח פנייה', true);
+  // 2. תשלומים ופניות מוצגים "בקרוב"; הפנייה נפתחת ישירות בשרת
+  const soon = r.locator('.tiles .tile.soon');
+  check('אריחי תשלומים ופניות באפור עם "בקרוב"', await soon.count() === 2 && (await soon.first().innerText()).includes('בקרוב'));
+  check('אין חודשי ועד בית בעמוד הבית', await r.locator('#view .mchips').count() === 0);
+  await r.evaluate(async () => { const { rpc } = await import('/js/api.js');
+    await rpc('resident_ticket_create', { p_token: localStorage.getItem('n12_token'), p_category: 'תקלה', p_subject: 'דלת הכניסה לא ננעלת', p_body: 'הדלת הראשית נשארת פתוחה' }); });
 
   // 3. ועד: אישור דייר, תשלום וקבלה, מענה לפנייה
   const a = await ctx(1366, 900);
@@ -63,13 +64,11 @@ const check = (name, ok, extra = '') => { if (ok) { passed++; console.log('  ✔
   await a.waitForSelector('#tf'); await a.fill('#tf [name=reply]', 'המנעולן יגיע מחר'); await a.selectOption('#tf [name=status]', 'in_progress'); await a.click('.modal [data-send]');
   await a.waitForTimeout(600);
 
-  // 4. הדייר רואה קבלה ותגובה
-  await r.goto(BASE + '#/receipts'); await r.waitForSelector('.mchips');
-  check('דייר מאושר רואה קבלה ומצב חודשים', await r.locator('.rc-row').count() === 1 && await r.locator('.mchip.ok').count() >= 2);
-  await r.click('.rc-row'); await r.waitForSelector('.receipt'); await r.click('.modal [data-close] >> nth=0');
-  await r.goto(BASE + '#/tickets'); await r.waitForSelector('.rc-row'); await r.click('.rc-row');
-  check('דייר רואה את תגובת הוועד', (await r.innerText('.thread')).includes('המנעולן יגיע מחר'));
-  await r.click('.modal [data-close] >> nth=0');
+  // 4. עמודי קבלות ופניות מציגים "בקרוב"
+  await r.goto(BASE + '#/receipts'); await r.waitForTimeout(400);
+  check('עמוד קבלות מציג "בקרוב"', (await r.innerText('#view')).includes('בקרוב') && await r.locator('.rc-row').count() === 0);
+  await r.goto(BASE + '#/tickets'); await r.waitForTimeout(400);
+  check('עמוד פניות מציג "בקרוב"', (await r.innerText('#view')).includes('בקרוב'));
   // 5. שינוי סיסמה, יציאה וכניסה מחדש
   await r.goto(BASE + '#/profile'); await r.waitForSelector('#cpf');
   await r.fill('#cpf [name=old]', 'E2e#Pass1'); await r.fill('#cpf [name=pw]', 'E2e#Pass2'); await r.fill('#cpf [name=pw2]', 'E2e#Pass2'); await r.click('#cpf [type=submit]'); await r.waitForTimeout(700);
@@ -83,6 +82,7 @@ const check = (name, ok, extra = '') => { if (ok) { passed++; console.log('  ✔
   check('לוח השנה של חדר הדיירים נטען', await r.locator('.cal button.day').count() > 27);
   await r.goto(BASE + '#/bylaws'); await r.waitForSelector('.bylaw');
   check('תקנוני הבניין כוללים את תקנון חדר הדיירים', (await r.innerText('#view')).includes('תקנון חדר הדיירים'));
+  check('התקנונים סגורים כברירת מחדל', await r.locator('details.bylaw[open]').count() === 0);
 
   check('אין שגיאות בקונסול', errors.length === 0, JSON.stringify(errors));
   console.log(`\nסיכום: ${passed} עברו, ${failed} נכשלו`);
