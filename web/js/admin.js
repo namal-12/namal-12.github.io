@@ -6,13 +6,17 @@ import {
   STATUS, PAY, DEP, badge, money, bookingTimeText,
 } from './common.js';
 import { pageVotes, initAdminVotes } from './admin-votes.js?v=20261208a';
+import { initBuilding, pageSuppliers, pageExpenses, pageIncomes, pageReports, pageBylaws, pageTickets, resetSettingsCache, payFor, showMatrix } from './admin-building.js?v=20261219a';
+import { ROLES, OCC, TSTATUS, barsChart } from './finance.js?v=20261219a';
 
 const S = { me: null, facs: [], fac: null, page: 'dashboard', pending: 0, apts: null, today: null, cal: null };
 const app = $('#app');
 const PAGES = [
-  ['dashboard', 'לוח בקרה'], ['bookings', 'הזמנות'], ['calendar', 'לוח שנה'], ['blocks', 'חסימות'],
-  ['residents', 'דירות ודיירים'], ['votes', 'הצבעות'], ['rules', 'תקנון'], ['settings', 'הגדרות'], ['activity', 'יומן פעילות'],
-  ['admins', 'מנהלים'], ['backup', 'גיבוי ושחזור'],
+  ['dashboard', 'לוח בקרה'], ['residents', 'דירות ודיירים'], ['tickets', 'פניות דיירים'],
+  ['-', 'כספים'], ['incomes', 'הכנסות וקבלות'], ['expenses', 'הוצאות'], ['suppliers', 'ספקים'], ['reports', 'דוחות'],
+  ['-', 'חדר דיירים'], ['bookings', 'הזמנות'], ['calendar', 'לוח שנה'], ['blocks', 'חסימות'], ['rules', 'תקנון חדר דיירים'],
+  ['-', 'קהילה'], ['bylaws', 'תקנוני הבניין'], ['votes', 'הצבעות'],
+  ['-', 'מערכת'], ['settings', 'הגדרות'], ['activity', 'יומן פעילות'], ['admins', 'מנהלים'], ['backup', 'גיבוי ושחזור'],
 ];
 const isOwner = () => S.me && S.me.role === 'owner';
 // שעה: מקבל 18:00, 18.00, 1800, 930, 9 (=09:00)
@@ -90,7 +94,7 @@ async function enter() {
   }
   try {
     S.facs = await A('admin_list_facilities'); S.fac = S.facs.find((f) => f.active) || S.facs[0];
-    S.today = (await rpc('get_public_config')).today;
+    const pc = await rpc('get_public_config'); S.today = pc.today; S.bname = pc.building_name;
   } catch (e) { return err(e); }
   mount($('#adminchip'), html`<span class="pill">${S.me.name}</span><button class="btn btn-ghost btn-sm" data-act="logout">יציאה</button>`);
   route();
@@ -101,10 +105,10 @@ function route() {
   const [h0, deepNo] = (location.hash.replace(/^#\/?/, '') || 'dashboard').split('/');
   const h = h0;
   if (h === 'bookings' && /^\d{1,12}$/.test(deepNo || '')) { S.deep = deepNo; Object.assign(BF, { status: 'all', from: '', to: '', q: deepNo, offset: 0 }); history.replaceState(null, '', '#/bookings'); }
-  S.page = PAGES.some(([k]) => k === h) ? h : 'dashboard';
+  S.page = PAGES.some(([k]) => k === h && k !== '-') ? h : 'dashboard';
   mount(app, html`<div class="admin-shell">
-    <nav class="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) =>
-      html`<button data-act="go" data-p="${k}" ${S.page === k ? raw('aria-current="page"') : ''}>${l}${k === 'votes' ? html`<span class="beta">BETA</span>` : ''}${k === 'bookings' && S.pending ? html`<span class="cnt" title="ממתינות לאישור">${S.pending}</span>` : ''}</button>`)}</nav>
+    <nav class="sidenav" aria-label="ניווט ניהול">${PAGES.filter(([k]) => k !== 'backup' || isOwner()).map(([k, l]) => k === '-' ? html`<span class="navgrp">${l}</span>` :
+      html`<button data-act="go" data-p="${k}" ${S.page === k ? raw('aria-current="page"') : ''}>${l}${k === 'votes' ? html`<span class="beta">BETA</span>` : ''}${k === 'bookings' && S.pending ? html`<span class="cnt" title="ממתינות לאישור">${S.pending}</span>` : ''}${k === 'tickets' && S.tickets ? html`<span class="cnt" title="פניות פתוחות">${S.tickets}</span>` : ''}</button>`)}</nav>
     <section id="page" aria-live="polite"></section></div>`);
   render();
 }
@@ -121,25 +125,54 @@ const facSelector = () => S.facs.length > 1 ? html`<label class="field" style="m
 
 // ------------------------------------------------------------------ לוח בקרה
 async function pageDashboard(el) {
-  const d = await A('admin_dashboard'); S.pending = d.pending;
-  const stat = (n, l, alert) => html`<div class="stat ${alert ? 'alert' : ''}"><b>${n}</b><span>${l}</span></div>`;
-  mount(el, html`<div class="page-head"><h1>לוח בקרה</h1><button class="btn btn-primary" data-act="newbooking">+ הזמנה חדשה</button></div>
+  const d = await A('admin_overview'); S.pending = d.pending; S.tickets = d.tickets_open;
+  const stat = (n, l, alert, act) => html`<div class="stat ${alert ? 'alert' : ''} ${act ? 'click' : ''}" ${act ? raw(`data-act="go" data-p="${act}"`) : ''}><b>${n}</b><span>${l}</span></div>`;
+  const pct = d.apts_active ? Math.round((d.apts_paid_month / d.apts_active) * 100) : 0;
+  const [yy, mm] = d.ym.split('-').map(Number);
+  mount(el, html`<div class="page-head"><h1>לוח בקרה</h1><button class="btn btn-outline" data-act="go" data-p="expenses">+ הוצאה</button><button class="btn btn-primary" data-act="go" data-p="incomes">+ תשלום</button></div>
+    <h2 class="sec">מצב כספי</h2>
+    <div class="stats">
+      ${stat(money(d.balance), 'יתרה בקופה', d.balance < 0, 'reports')}
+      ${stat(money(d.income_month), `הכנסות ${HE_MONTHS[mm - 1]}`, false, 'incomes')}${stat(money(d.expense_month), `הוצאות ${HE_MONTHS[mm - 1]}`, false, 'expenses')}
+      ${stat(money(d.income_year), `הכנסות ${yy}`)}${stat(money(d.expense_year), `הוצאות ${yy}`)}
+    </div>
+    <div class="dash-grid">
+      <div class="card"><h2>גביית ועד בית – ${HE_MONTHS[mm - 1]} ${yy}</h2>
+        <div class="pbar-wrap"><div class="pbar"><i style="width:${pct}%"></i></div><p style="margin:.2rem 0 .8rem"><b>${d.apts_paid_month}</b> מתוך ${d.apts_active} דירות שילמו (${pct}%)</p></div>
+        ${d.owing_month.length ? html`<p class="muted small" style="margin:.2rem 0">טרם שילמו החודש:</p><div class="owing">${d.owing_month.map((a) => html`<button class="chip pending" data-act="dashpay" data-apt="${a.id}" data-ym="${d.ym}" title="רישום תשלום">דירה ${a.number}${a.payer ? ` · ${a.payer}` : ''}</button>`)}</div>`
+          : html`<p class="muted" style="margin:0">כל הדירות שילמו החודש. 🎉</p>`}
+        <div class="row-wrap" style="margin-top:.8rem"><button class="btn btn-ghost btn-sm" data-act="dashmatrix">טבלת ועד בית שנתית</button></div></div>
+      <div class="card"><h2>הכנסות מול הוצאות – 12 חודשים</h2>${barsChart(d.months)}</div>
+    </div>
+    <div class="dash-grid">
+      <div class="card"><h2>תנועות אחרונות</h2>${d.recent.length ? html`<ul class="txlist">${d.recent.slice(0, 8).map((t) => html`<li class="${t.type}">
+        <span class="grow"><b>${t.label}</b><br><span class="muted small">${fmtDateShort(t.date)}${t.sub ? ` · ${t.sub}` : ''}${t.receipt_no ? ` · קבלה #${t.receipt_no}` : ''}</span></span>
+        <b class="amt">${t.type === 'income' ? '+' : '−'}${money(t.amount)}</b></li>`)}</ul>` : html`<p class="muted" style="margin:0">עדיין אין תנועות. התחילו ברישום תשלום או הוצאה.</p>`}</div>
+      <div class="card"><h2>פניות פתוחות (${d.tickets_open})</h2>${d.tickets_new.length ? html`<ul class="txlist">${d.tickets_new.map((t) => html`<li><span class="grow"><b>#${t.ticket_no} ${t.subject}</b><br><span class="muted small">דירה ${t.apt_number} · ${t.full_name} · ${fmtDateTimeIL(t.created_at)}</span></span>
+        <span class="badge ${TSTATUS[t.status][1]}">${TSTATUS[t.status][0]}</span></li>`)}</ul><button class="btn btn-ghost btn-sm" data-act="go" data-p="tickets">לכל הפניות</button>` : html`<p class="muted" style="margin:0">אין פניות פתוחות. 🎉</p>`}</div>
+    </div>
+    ${d.residents_pending.length ? html`<div class="card" style="margin-bottom:1rem"><h2>דיירים שנרשמו וממתינים לאישור (${d.residents_pending.length})</h2>
+      <p class="muted small">דייר מאושר רואה את הקבלות של הדירה ויכול להצביע. ודאו שהפרטים נכונים לפני האישור.</p>
+      <div class="tbl-wrap cards" style="box-shadow:none"><table><tbody>${d.residents_pending.map((r) => html`<tr><td data-l="דייר"><b>${r.full_name}</b> · דירה ${r.apt} · ${ROLES[r.role] || ''}</td>
+        <td data-l="פרטים"><span class="ltr">${r.email || ''}</span> · <span class="ltr">${r.phone || ''}</span></td><td data-l="נרשם">${fmtDateTimeIL(r.registered_at)}</td>
+        <td style="white-space:nowrap"><button class="btn btn-sm" data-act="dashverify" data-id="${r.id}" data-name="${r.full_name}" data-apt="${r.apt}">אישור</button><button class="btn btn-ghost btn-sm" data-act="go" data-p="residents">לדירות</button></td></tr>`)}</tbody></table></div></div>` : ''}
+    <h2 class="sec">חדר דיירים</h2>
     <div class="stats">
       ${stat(d.bookings_this_month, 'הזמנות החודש')}${stat(d.upcoming, 'הזמנות עתידיות')}
-      ${stat(d.pending, 'ממתינות לאישור', d.pending > 0)}${stat(d.cancellations_month, 'ביטולים החודש')}
+      ${stat(d.pending, 'ממתינות לאישור', d.pending > 0, 'bookings')}${stat(d.residents_registered + '/' + d.residents_total, 'דיירים עם חשבון באתר', false, 'residents')}
       ${S.fac.payment_required ? stat(d.unpaid, 'מאושרות וטרם שולמו', d.unpaid > 0) : ''}
     </div>
     <div class="card" style="margin-bottom:1rem"><h2>האירוע הקרוב</h2>
       ${d.next_event ? html`<div class="row-wrap"><div class="grow"><b>${fmtDateLong(d.next_event.event_date)}</b>, ${bookingTimeText(d.next_event)}<br>
         ${d.next_event.event_type} · ${d.next_event.full_name} (דירה ${d.next_event.apt_number}) · ${d.next_event.guests} משתתפים</div>
         <button class="btn btn-outline btn-sm" data-act="open" data-id="${d.next_event.id}" data-b="${JSON.stringify(d.next_event)}">פרטים</button></div>` : html`<p class="muted" style="margin:0">אין אירועים קרובים.</p>`}</div>
-    <div class="card"><h2>הזמנות הממתינות לאישור</h2>
-      ${d.pending_list.length ? html`<div class="tbl-wrap cards" style="box-shadow:none"><table><tbody>${d.pending_list.map((b) => html`<tr>
+    ${d.pending_list.length ? html`<div class="card"><h2>הזמנות הממתינות לאישור</h2>
+      <div class="tbl-wrap cards" style="box-shadow:none"><table><tbody>${d.pending_list.map((b) => html`<tr>
         <td data-l="תאריך"><b>${fmtDateShort(b.event_date)}</b> <span class="ltr">${fmtRange(b.start_min, b.end_min)}</span></td>
         <td data-l="דירה">דירה ${b.apt_number} · ${b.full_name}</td><td data-l="אירוע">${b.event_type} (${b.guests})</td>
         <td style="white-space:nowrap"><button class="btn btn-sm" data-act="approve" data-id="${b.id}">אישור</button>
           <button class="btn btn-danger-outline btn-sm" data-act="reject" data-id="${b.id}">דחייה</button>
-          <button class="btn btn-ghost btn-sm" data-act="open" data-id="${b.id}" data-b="${JSON.stringify(b)}">פרטים</button></td></tr>`)}</tbody></table></div>` : html`<p class="muted" style="margin:0">אין הזמנות הממתינות לאישור. 🎉</p>`}</div>`);
+          <button class="btn btn-ghost btn-sm" data-act="open" data-id="${b.id}" data-b="${JSON.stringify(b)}">פרטים</button></td></tr>`)}</tbody></table></div></div>` : ''}`);
 }
 
 // ------------------------------------------------------------------ הזמנות
@@ -410,40 +443,71 @@ function codeModal({ name, apt, phone, code, title = 'קוד אישי חדש' })
 }
 
 let resFilter = '';
+function inviteModal({ name, apt, phone, email }) {
+  const msg = `שלום ${name}, הוזמנת לאזור האישי של דיירי ${S.bname || 'נמל 12'} 🏢\nשם תוכלו לראות קבלות על תשלומי ועד הבית, לפתוח פניות לוועד, לראות את תקנוני הבניין, להשתתף בהצבעות ולהזמין את חדר הדיירים.\n\nלהרשמה (פעם אחת): ${appBase()}\nבחרו "הרשמה" ומלאו דירה ${apt}${phone ? ', אותו מספר טלפון' : ''}${email ? ` והאימייל ${email}` : ''}, והגדירו סיסמה.`;
+  const wa = `https://wa.me/${phone ? waPhone(phone) : ''}?text=${encodeURIComponent(msg)}`;
+  const m = openModal(html`<div class="modal-head"><h2>הזמנת ${name} לאזור האישי</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+    <div class="modal-body"><p class="muted">שלחו לדייר את ההודעה. בהרשמה המערכת מזהה אותו לפי הדירה והטלפון או האימייל ומשייכת את החשבון לרשומה שיצרתם.</p><div class="vbg">${msg}</div></div>
+    <div class="modal-foot"><a class="btn btn-wa" target="_blank" rel="noopener" href="${wa}">שליחה בוואטסאפ</a>${email ? html`<a class="btn btn-outline" href="mailto:${email}?subject=${encodeURIComponent('הצטרפות לאזור האישי של הדיירים')}&body=${encodeURIComponent(msg)}">מייל</a>` : ''}<button class="btn btn-ghost" data-copy>העתקה</button><button class="btn btn-ghost" data-close>סגירה</button></div>`, { cls: 'modal-sm' });
+  m.el.querySelector('[data-copy]').addEventListener('click', async () => toast((await copyText(msg)) ? 'ההודעה הועתקה' : 'ההעתקה נכשלה'));
+}
 async function pageResidents(el) {
   S.apts = await A('admin_list_apartments');
-  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1>${isOwner() ? html`<button class="btn btn-outline" data-act="verifyall">אימות כל הדיירים</button>` : ''}<button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
-    <label class="field"><span class="sr-only">חיפוש</span><input type="search" id="res-q" placeholder="חיפוש לפי מספר דירה, שם או טלפון…" value="${resFilter}"></label>
+  const all = S.apts.flatMap((a) => a.residents);
+  mount(el, html`<div class="page-head"><h1>דירות ודיירים</h1>${isOwner() ? html`<button class="btn btn-ghost" data-act="verifyall">אישור כל הדיירים</button>` : ''}<button class="btn btn-outline" data-act="rescsv">ייצוא לאקסל</button><button class="btn btn-outline" data-act="import">ייבוא רשימה</button><button class="btn btn-primary" data-act="addapt">+ הוספת דירה</button></div>
+    <div class="stats"><div class="stat"><b>${S.apts.filter((a) => a.active).length}</b><span>דירות פעילות</span></div>
+      <div class="stat"><b>${S.apts.filter((a) => a.occupancy === 'rented').length}</b><span>דירות מושכרות</span></div>
+      <div class="stat"><b>${all.length}</b><span>דיירים רשומים</span></div>
+      <div class="stat"><b>${all.filter((r) => r.has_account).length}</b><span>עם חשבון באזור האישי</span></div></div>
+    <div class="card filters"><label class="field"><span>חיפוש</span><input type="search" id="res-q" placeholder="מספר דירה, שם, טלפון או אימייל…" value="${resFilter}"></label>
+      <label class="field"><span>תצוגה</span><select id="res-view"><option value="cards">כרטיסים</option><option value="table" ${S.resView === 'table' ? 'selected' : ''}>טבלה</option></select></label></div>
     <p class="muted small" id="res-count"></p><div id="res-list" class="blist"></div>`);
+  const badges = (r) => html`<span class="badge role-${r.role}">${ROLES[r.role] || r.role}</span>
+    ${r.has_account ? (r.verified ? html`<span class="badge approved" title="אושר ע&quot;י ${r.verified_by || ''}">✔ חשבון מאושר</span>` : html`<span class="badge pending">נרשם – ממתין לאישור</span>`) : html`<span class="badge cancelled">טרם נרשם לאתר</span>`}
+    ${r.blocked ? html`<span class="badge rejected">חסום</span>` : ''}`;
   const draw = () => {
     const q = resFilter.trim().toLowerCase();
-    const list = S.apts.filter((a) => !q || a.number.toLowerCase().includes(q) || a.residents.some((r) => r.full_name.toLowerCase().includes(q) || (r.phone || '').includes(q)));
+    const list = S.apts.filter((a) => !q || a.number.toLowerCase().includes(q) || a.residents.some((r) => r.full_name.toLowerCase().includes(q) || (r.phone || '').includes(q) || (r.email || '').includes(q)));
     $('#res-count').textContent = `${list.length} דירות`;
+    if (S.resView === 'table') {
+      mount($('#res-list'), html`<div class="tbl-wrap cards"><table><thead><tr><th>דירה</th><th>קומה</th><th>אכלוס</th><th>דמי ועד</th><th>דייר</th><th>סוג</th><th>טלפון</th><th>אימייל</th><th>חשבון</th></tr></thead><tbody>
+        ${list.flatMap((a) => (a.residents.length ? a.residents : [null]).map((r, k) => html`<tr class="${a.active ? '' : 'dim'}">
+          <td data-l="דירה">${k ? '' : html`<button class="linkbtn" data-act="editapt" data-id="${a.id}"><b>${a.number}</b></button>`}</td><td data-l="קומה">${k ? '' : a.floor || ''}</td><td data-l="אכלוס">${k ? '' : OCC[a.occupancy]}</td><td data-l="דמי ועד">${k ? '' : money(a.fee)}</td>
+          <td data-l="דייר">${r ? html`<button class="linkbtn" data-act="editres" data-id="${r.id}" data-apt-id="${a.id}">${r.full_name}</button>` : html`<button class="btn btn-ghost btn-sm" data-act="addres" data-apt-id="${a.id}">+ דייר</button>`}</td>
+          <td data-l="סוג">${r ? ROLES[r.role] : ''}</td><td data-l="טלפון" class="ltr">${r?.phone || ''}</td><td data-l="אימייל" class="ltr">${r?.email || ''}</td>
+          <td data-l="חשבון">${r ? (r.has_account ? (r.verified ? '✔ מאושר' : 'ממתין') : '—') : ''}</td></tr>`))}</tbody></table></div>`);
+      return;
+    }
     mount($('#res-list'), list.length ? html`${list.map((a) => html`<article class="card apt-card"><h3>דירה ${a.number} ${a.active ? '' : html`<span class="badge cancelled">מושבתת</span>`}${a.is_demo ? html`<span class="badge pending">דוגמה</span>` : ''}
-      <span class="muted small" style="font-weight:400;margin-inline-start:auto">${a.bookings_future} עתידיות · ${a.bookings_total} סה"כ</span></h3>
+      <span class="chip occ-${a.occupancy}">${OCC[a.occupancy]}</span>
+      <span class="muted small" style="font-weight:400;margin-inline-start:auto">${a.floor ? `קומה ${a.floor} · ` : ''}ועד ${money(a.fee)}${a.monthly_fee == null ? ' (ברירת מחדל)' : ''} · ${a.bookings_future} הזמנות עתידיות</span></h3>
       ${a.notes ? html`<p class="muted small">${a.notes}</p>` : ''}
-      ${a.residents.length ? a.residents.map((r) => html`<div class="res-row"><div class="grow"><b>${r.full_name}</b> ${r.blocked ? html`<span class="badge rejected">חסום להזמנות</span>` : ''} ${!('verified' in r) ? '' : r.verified ? html`<span class="badge approved" title="אומת ע&quot;י ${r.verified_by || ''}">✔ מאומת להצבעות</span>` : html`<span class="badge pending">ממתין לאימות להצבעות</span>`}<br><span class="muted small"><span class="ltr">${r.phone || 'ללא טלפון'}</span>${r.email ? html` · <span class="ltr">${r.email}</span>` : ''}${r.last_login_at ? ` · כניסה אחרונה ${fmtDateTimeIL(r.last_login_at)}` : ' · טרם נכנס'}${r.blocked && r.blocked_reason ? ` · ${r.blocked_reason}` : ''}</span></div>
-        <button class="btn btn-outline btn-sm" data-act="newcode" data-id="${r.id}" data-name="${r.full_name}" data-apt="${a.number}" data-phone="${r.phone || ''}">קוד חדש</button>
-        ${'verified' in r ? html`<button class="btn ${r.verified ? 'btn-ghost' : 'btn-primary'} btn-sm" data-act="verifyres" data-id="${r.id}" data-on="${r.verified ? '0' : '1'}" data-name="${r.full_name}" data-apt="${a.number}">${r.verified ? 'ביטול אימות' : 'אימות לדירה'}</button>` : ''}
-        <button class="btn btn-ghost btn-sm" data-act="editres" data-id="${r.id}" data-apt-id="${a.id}">עריכה</button>
-        <button class="btn ${r.blocked ? 'btn-outline' : 'btn-danger-outline'} btn-sm" data-act="blockres" data-id="${r.id}" data-apt-id="${a.id}">${r.blocked ? 'שחרור חסימה' : 'חסימה'}</button></div>`) : html`<p class="muted small">אין דיירים רשומים בדירה.</p>`}
+      ${a.residents.length ? a.residents.map((r) => html`<div class="res-row"><div class="grow"><b>${r.full_name}</b> ${badges(r)}<br><span class="muted small"><span class="ltr">${r.phone || 'ללא טלפון'}</span>${r.email ? html` · <span class="ltr">${r.email}</span>` : ''}${r.last_login_at ? ` · כניסה אחרונה ${fmtDateTimeIL(r.last_login_at)}` : ''}${r.blocked && r.blocked_reason ? ` · ${r.blocked_reason}` : ''}${r.notes ? ` · ${r.notes}` : ''}</span></div>
+        ${r.has_account && !r.verified ? html`<button class="btn btn-primary btn-sm" data-act="verifyres" data-id="${r.id}" data-on="1" data-name="${r.full_name}" data-apt="${a.number}">אישור</button>` : ''}
+        ${r.has_account ? '' : html`<button class="btn btn-outline btn-sm" data-act="invite" data-id="${r.id}" data-apt-id="${a.id}">הזמנה להירשם</button>`}
+        <button class="btn btn-ghost btn-sm" data-act="editres" data-id="${r.id}" data-apt-id="${a.id}">עריכה</button></div>`) : html`<p class="muted small">אין דיירים רשומים בדירה.</p>`}
       <div class="row-wrap" style="margin-top:.6rem"><button class="btn btn-outline btn-sm" data-act="addres" data-apt-id="${a.id}">+ הוספת דייר</button>
         <button class="btn btn-ghost btn-sm" data-act="editapt" data-id="${a.id}">עריכת דירה</button></div></article>`)}` : html`<div class="card empty">לא נמצאו דירות. הוסיפו דירה או ייבאו רשימה.</div>`);
   };
   $('#res-q').addEventListener('input', (e) => { resFilter = e.target.value; draw(); });
+  $('#res-view').addEventListener('change', (e) => { S.resView = e.target.value; draw(); });
   draw();
 }
 const aptById = (id) => S.apts.find((a) => a.id === id);
 
 function aptModal(a) {
   const m = openModal(html`<div class="modal-head"><h2>${a ? `עריכת דירה ${a.number}` : 'הוספת דירה'}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <form id="af"><div class="modal-body"><label class="field"><span>מספר דירה</span><input name="number" required maxlength="10" value="${a ? a.number : ''}"></label>
-      <label class="field"><span>הערות (לא חובה)</span><input name="notes" maxlength="200" value="${a ? a.notes || '' : ''}"></label>
-      ${a ? html`<label class="check"><input type="checkbox" name="active" ${a.active ? 'checked' : ''}><span>דירה פעילה (דירה מושבתת לא יכולה להתחבר)</span></label>` : ''}</div>
+    <form id="af"><div class="modal-body"><div class="grid2"><label class="field"><span>מספר דירה *</span><input name="number" required maxlength="10" value="${a ? a.number : ''}"></label>
+      <label class="field"><span>קומה</span><input name="floor" maxlength="10" value="${a?.floor || ''}"></label>
+      <label class="field"><span>אכלוס</span><select name="occupancy">${Object.entries(OCC).map(([k, l]) => html`<option value="${k}" ${(a?.occupancy || 'owner') === k ? 'selected' : ''}>${l}</option>`)}</select></label>
+      <label class="field"><span>דמי ועד חודשיים (₪)</span><input name="monthly_fee" type="number" min="0" step="0.01" inputmode="decimal" value="${a?.monthly_fee ?? ''}" placeholder="ריק = ברירת המחדל מההגדרות"></label></div>
+      <label class="field"><span>הערות</span><input name="notes" maxlength="200" value="${a ? a.notes || '' : ''}"></label>
+      ${a ? html`<label class="check"><input type="checkbox" name="active" ${a.active ? 'checked' : ''}><span>דירה פעילה (בדירה מושבתת הדיירים לא יכולים להתחבר)</span></label>` : ''}</div>
     <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${a ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דירה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
   m.el.querySelector('#af').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
-    try { await A('admin_upsert_apartment', { p_id: a ? a.id : null, p_number: f.number.value, p_notes: f.notes.value, p_active: a ? f.active.checked : true }); m.close(); toast('נשמר'); render(); } catch (ex) { toast(ex.message, 'err'); }
+    const p = { number: f.number.value, floor: f.floor.value, occupancy: f.occupancy.value, monthly_fee: f.monthly_fee.value, notes: f.notes.value, active: a ? f.active.checked : true };
+    try { await A('admin_save_apartment', { p_id: a ? a.id : null, p }); m.close(); toast('נשמר'); render(); } catch (ex) { toast(ex.message, 'err'); }
   });
   const del = m.el.querySelector('[data-del]');
   if (del) del.addEventListener('click', async () => {
@@ -454,33 +518,67 @@ function aptModal(a) {
 
 function residentModal(aptId, r) {
   const a = aptById(aptId); const full = r && a.residents.find((x) => x.id === r);
-  const m = openModal(html`<div class="modal-head"><h2>${full ? 'עריכת דייר' : `הוספת דייר לדירה ${a.number}`}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <form id="rf"><div class="modal-body"><label class="field"><span>שם מלא</span><input name="name" required value="${full ? full.full_name : ''}"></label>
-      <label class="field"><span>טלפון (לשליחת הקוד בוואטסאפ)</span><input name="phone" type="tel" value="${full ? full.phone || '' : ''}"></label>
-      <label class="field"><span>אימייל (אופציונלי, להתראות בעתיד)</span><input name="email" type="email" dir="ltr" value="${full ? full.email || '' : ''}"></label>
-      ${full ? html`<label class="field"><span>סיבת חסימה (אם הדייר חסום)</span><input name="reason" value="${full.blocked_reason || ''}"></label>` : html`<p class="muted small">לאחר השמירה יופק קוד אישי בן 6 ספרות.</p>`}</div>
-    <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${full ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דייר</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
+  const m = openModal(html`<div class="modal-head"><h2>${full ? `${full.full_name} · דירה ${a.number}` : `הוספת דייר לדירה ${a.number}`}</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+    <form id="rf"><div class="modal-body">
+      <div class="seg" role="radiogroup">${Object.entries(ROLES).map(([k, l]) => html`<label><input type="radio" name="role" value="${k}" ${(full?.role || (a.occupancy === 'rented' ? 'tenant' : 'owner')) === k ? 'checked' : ''}>${l}</label>`)}</div>
+      <div class="grid2"><label class="field"><span>שם מלא *</span><input name="name" required value="${full ? full.full_name : ''}"></label>
+      <label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" value="${full ? full.phone || '' : ''}"></label>
+      <label class="field"><span>אימייל (משמש לכניסה לאזור האישי ולקבלות)</span><input name="email" type="email" dir="ltr" value="${full ? full.email || '' : ''}"></label>
+      <label class="field"><span>דירה</span><select name="apt">${S.apts.map((x) => html`<option value="${x.id}" ${x.id === a.id ? 'selected' : ''}>דירה ${x.number}</option>`)}</select></label></div>
+      <label class="field"><span>הערות פנימיות</span><input name="notes" maxlength="300" value="${full?.notes || ''}" placeholder="למשל: בעלים לא גר בבניין, תאריך תחילת שכירות"></label>
+      ${full ? html`<div class="notice small">${full.has_account ? html`לדייר יש חשבון באזור האישי (${full.verified ? 'מאושר' : 'ממתין לאישור'}).` : 'הדייר עדיין לא נרשם לאזור האישי.'}${full.blocked ? html` <b>חסום${full.blocked_reason ? `: ${full.blocked_reason}` : ''}</b>` : ''}</div>
+        <div class="row-wrap">
+          ${full.has_account ? html`<button type="button" class="btn btn-ghost btn-sm" data-x="verify">${full.verified ? 'ביטול אישור' : 'אישור החשבון'}</button>` : html`<button type="button" class="btn btn-outline btn-sm" data-x="invite">הזמנה להירשם</button>`}
+          <button type="button" class="btn btn-ghost btn-sm" data-x="pw">סיסמה זמנית</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-x="block">${full.blocked ? 'שחרור חסימה' : 'חסימה'}</button></div>` : html`<p class="muted small">לאחר השמירה תוכלו לשלוח לדייר הזמנה להירשם לאזור האישי.</p>`}</div>
+    <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${full ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקת דייר</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-lg' });
   m.el.querySelector('#rf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
+    const p = { apartment_id: f.apt.value, full_name: f.name.value, phone: f.phone.value, email: f.email.value, role: f.role.value, notes: f.notes.value };
     try {
-      const res = await A('admin_upsert_resident', { p_id: full ? full.id : null, p_apartment: aptId, p_full_name: f.name.value, p_phone: f.phone.value || null, p_email: f.email.value || null, p_blocked: full ? full.blocked : false, p_blocked_reason: full ? f.reason.value || null : null });
+      await A('admin_save_resident', { p_id: full ? full.id : null, p });
       m.close(); render();
-      if (res.code) codeModal({ name: f.name.value, apt: a.number, phone: f.phone.value, code: res.code, title: 'הדייר נוסף – קוד אישי' }); else toast('נשמר');
+      if (!full) inviteModal({ name: p.full_name, apt: (aptById(p.apartment_id) || a).number, phone: p.phone, email: p.email }); else toast('נשמר');
     } catch (ex) { toast(ex.message, 'err'); }
+  });
+  m.el.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-x]'); if (!b) return;
+    if (b.dataset.x === 'invite') inviteModal({ name: full.full_name, apt: a.number, phone: full.phone, email: full.email });
+    if (b.dataset.x === 'verify') { m.close(); document.dispatchEvent(new CustomEvent('n12-verify', { detail: { id: full.id, on: !full.verified, name: full.full_name, apt: a.number } })); }
+    if (b.dataset.x === 'block') { m.close(); blockRes(a, full); }
+    if (b.dataset.x === 'pw') {
+      if (!full.email) return toast('הזינו אימייל לדייר ושמרו לפני הפקת סיסמה', 'err');
+      if (!(await confirmDialog({ title: `סיסמה זמנית ל${full.full_name}`, ok: 'הפקת סיסמה', body: 'תופק סיסמה חדשה והדייר ינותק מכל המכשירים. הוא יוכל להחליף אותה באזור האישי.' }))) return;
+      try { const r2 = await A('admin_set_resident_password', { p_id: full.id }); m.close(); render(); pwModal(full, a, r2); } catch (ex) { err(ex); }
+    }
   });
   const del = m.el.querySelector('[data-del]');
   if (del) del.addEventListener('click', async () => {
-    if (!(await confirmDialog({ title: `מחיקת ${full.full_name}`, danger: true, ok: 'מחיקה', body: 'הדייר יימחק ולא יוכל להתחבר. ההזמנות ההיסטוריות שלו נשמרות.' }))) return;
+    if (!(await confirmDialog({ title: `מחיקת ${full.full_name}`, danger: true, ok: 'מחיקה', body: 'הדייר יימחק ולא יוכל להתחבר. ההזמנות והקבלות ההיסטוריות נשמרות.' }))) return;
     try { await A('admin_delete_resident', { p_id: full.id }); m.close(); toast('נמחק'); render(); } catch (ex) { toast(ex.message, 'err'); }
   });
+}
+function pwModal(r, a, { password, email }) {
+  const msg = `שלום ${r.full_name}, פרטי הכניסה לאזור האישי של הדיירים:\nכתובת: ${appBase()}\nאימייל: ${email}\nסיסמה זמנית: ${password}\nמומלץ להחליף את הסיסמה בכניסה הראשונה (פרופיל ← שינוי סיסמה).`;
+  const m = openModal(html`<div class="modal-head"><h2>סיסמה זמנית</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+    <div class="modal-body"><p><b>${r.full_name}</b> · דירה ${a.number} · <span class="ltr">${email}</span></p><div class="codebox">${password}</div>
+      <div class="notice warn" style="margin-top:1rem">הסיסמה מוצגת <b>פעם אחת בלבד</b>. העבירו אותה לדייר עכשיו.</div></div>
+    <div class="modal-foot"><a class="btn btn-wa" target="_blank" rel="noopener" href="https://wa.me/${r.phone ? waPhone(r.phone) : ''}?text=${encodeURIComponent(msg)}">שליחה בוואטסאפ</a><button class="btn btn-outline" data-copy>העתקה</button><button class="btn btn-ghost" data-close>סגירה</button></div>`, { cls: 'modal-sm' });
+  m.el.querySelector('[data-copy]').addEventListener('click', async () => toast((await copyText(msg)) ? 'הועתק' : 'ההעתקה נכשלה'));
+}
+async function blockRes(a, r) {
+  const block = !r.blocked;
+  const reason = block ? await confirmDialog({ title: `חסימת ${r.full_name}`, danger: true, ok: 'חסימה', body: 'הדייר לא יוכל להזמין את חדר הדיירים או לפתוח פניות (הזמנות קיימות לא יבוטלו).', input: { label: 'סיבה (לא חובה)' } }) : '';
+  if (reason === null) return;
+  try { await A('admin_upsert_resident', { p_id: r.id, p_apartment: a.id, p_full_name: r.full_name, p_phone: r.phone, p_email: r.email, p_blocked: block, p_blocked_reason: reason || null }); toast(block ? 'הדייר נחסם' : 'החסימה הוסרה'); render(); } catch (e) { err(e); }
 }
 
 function importModal() {
   const m = openModal(html`<div class="modal-head"><h2>ייבוא דיירים</h2><button class="x" data-close aria-label="סגירה">×</button></div>
     <form id="imf"><div class="modal-body"><p>הדביקו שורה לכל דייר בפורמט: <b>מספר דירה, שם מלא, טלפון, אימייל</b> (טלפון ואימייל אופציונליים). אפשר להדביק ישירות מאקסל.</p>
-      <textarea name="t" rows="9" dir="rtl" placeholder="1, ישראל ישראלי, 050-1234567&#10;2, רונית כהן, 052-7654321" required></textarea>
-      <p class="muted small">דירות שאינן קיימות ייווצרו אוטומטית. לכל דייר יופק קוד אישי – הקודים יוצגו פעם אחת בלבד.</p></div>
-    <div class="modal-foot"><button class="btn btn-primary" type="submit">ייבוא והפקת קודים</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-lg' });
+      <textarea name="t" rows="9" dir="rtl" placeholder="1, ישראל ישראלי, 050-1234567, israel@gmail.com&#10;2, רונית כהן, 052-7654321" required></textarea>
+      <p class="muted small">דירות שאינן קיימות ייווצרו אוטומטית. הדיירים יוכלו להירשם לאזור האישי עם אותו טלפון או אימייל, וסוג הדייר (בעלים/שוכר) ניתן לעדכון בעריכה.</p></div>
+    <div class="modal-foot"><button class="btn btn-primary" type="submit">ייבוא</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-lg' });
   m.el.querySelector('#imf').addEventListener('submit', async (e) => {
     e.preventDefault();
     const rows = e.target.elements.t.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => { const p = l.split(/\t|,|;/).map((x) => x.trim()); return { apt: p[0], name: p[1], phone: p[2] || '', email: p[3] || '' }; });
@@ -488,10 +586,9 @@ function importModal() {
     try {
       const out = await A('admin_import_residents', { p_rows: rows }); render();
       m.set(html`<div class="modal-head"><h2>נוספו ${out.length} דיירים</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-        <div class="modal-body"><div class="notice warn">שמרו את הקודים עכשיו – הם לא יוצגו שוב.</div>
-        <div class="tbl-wrap"><table><thead><tr><th>דירה</th><th>שם</th><th>טלפון</th><th>קוד</th></tr></thead><tbody>${out.map((r) => html`<tr><td>${r.apt}</td><td>${r.name}</td><td class="ltr">${r.phone || ''}</td><td><b class="mono">${r.code}</b></td></tr>`)}</tbody></table></div></div>
-        <div class="modal-foot"><button class="btn btn-primary" data-dl>הורדת קובץ CSV עם הקודים</button><button class="btn btn-ghost" data-close>סגירה</button></div>`);
-      m.el.querySelector('[data-dl]').addEventListener('click', () => downloadFile(`nemal12-codes-${todayStr()}.csv`, toCSV([['דירה', 'שם', 'טלפון', 'קוד אישי'], ...out.map((r) => [r.apt, r.name, r.phone || '', r.code])]), 'text/csv;charset=utf-8'));
+        <div class="modal-body"><p>שלחו לדיירים הזמנה להירשם (כפתור "הזמנה להירשם" ליד כל דייר), או פרסמו בקבוצת הבניין את הקישור: <span class="ltr">${appBase()}</span></p>
+        <div class="tbl-wrap"><table><thead><tr><th>דירה</th><th>שם</th><th>טלפון</th></tr></thead><tbody>${out.map((r) => html`<tr><td>${r.apt}</td><td>${r.name}</td><td class="ltr">${r.phone || ''}</td></tr>`)}</tbody></table></div></div>
+        <div class="modal-foot"><button class="btn btn-ghost" data-close>סגירה</button></div>`);
     } catch (ex) { toast(ex.message, 'err', 8000); }
   });
 }
@@ -556,11 +653,34 @@ async function pageSettings(el) {
         <option value="off"${app0.registration_mode === 'off' ? ' selected' : ''}>כבויה – רק הוועד מוסיף דיירים</option></select>
         <span class="hint">בהרשמה פתוחה כל אחד יכול להירשם ולהזמין על שם כל דירה. אם חשוב לכם לשלוט – הפעילו "נדרש אישור ועד הבית" בהגדרות המתקן, או עברו לקוד בניין.</span></label>
       <label class="field"><span>קוד בניין</span><input name="building_code" maxlength="32" autocomplete="off" value="${app0.building_code || ''}"><span class="hint">נדרש רק במצב "קוד בניין". 4-32 תווים. אפשר להחליף בכל עת.</span></label></fieldset>
-      <fieldset class="fieldset"><legend>חיווי ליומן גוגל</legend>
-        <p class="muted">בכל הזמנה, עדכון או ביטול – אירוע מתווסף/מתעדכן ביומן הגוגל שלכם ונשלח אליכם מייל. ההגדרה חד-פעמית (ראו README, פרק "חיווי ליומן גוגל").</p>
+      <fieldset class="fieldset"><legend>חיווי ליומן גוגל ושליחת מיילים</legend>
+        <p class="muted">בכל הזמנה, עדכון או ביטול – אירוע מתווסף/מתעדכן ביומן הגוגל שלכם ונשלח אליכם מייל. אותו סקריפט שולח גם קבלות לדיירים, התראות על פניות וקודים לאיפוס סיסמה. ההגדרה חד-פעמית (ראו README, פרק "חיווי ליומן גוגל").</p>
         <label class="field"><span>כתובת Web App של Google Apps Script</span><input name="notify_webhook_url" dir="ltr" maxlength="500" placeholder="https://script.google.com/macros/s/.../exec" value="${app0.notify_webhook_url || ''}"></label>
         <label class="field"><span>סוד משותף (אותו ערך שהוגדר כ-SECRET בסקריפט)</span><input name="notify_webhook_secret" dir="ltr" maxlength="100" autocomplete="off" value="${app0.notify_webhook_secret || ''}"></label></fieldset>
-      <button class="btn btn-primary" type="submit">שמירת הגדרות הרשמה ויומן</button></form>`);
+      <button class="btn btn-primary" type="submit">שמירת הגדרות הרשמה ויומן</button></form>
+    <form id="af4" style="margin-top:2rem"><fieldset class="fieldset"><legend>ועד בית, קבלות והוצאות</legend><div class="grid2">
+      <label class="field"><span>דמי ועד חודשיים – ברירת מחדל (₪)</span><input name="fee_monthly_default" type="number" min="0" step="0.01" value="${app0.fee_monthly_default || '0'}"><span class="hint">אפשר לקבוע סכום שונה לכל דירה בעריכת הדירה</span></label>
+      <label class="field"><span>יתרת פתיחה בקופה (₪)</span><input name="opening_balance" type="number" step="0.01" value="${app0.opening_balance || '0'}"><span class="hint">היתרה לפני תחילת הרישום במערכת</span></label>
+      <label class="field"><span>שם החותם על הקבלות</span><input name="treasurer_name" maxlength="80" value="${app0.treasurer_name || ''}" placeholder="למשל: גזבר ועד הבית"></label></div>
+      <label class="field"><span>טקסט בתחתית הקבלה</span><input name="receipt_footer" maxlength="300" value="${app0.receipt_footer || ''}"></label>
+      ${chk('receipt_auto_email', 'שליחת קבלה במייל אוטומטית לאחר כל תשלום (כשיש לדייר אימייל)', app0.receipt_auto_email === '1', 'השליחה נעשית מחשבון הגוגל שלכם דרך סקריפט היומן (ראו README, "קבלות ומיילים"). וואטסאפ – בלחיצה מהקבלה.')}
+      <label class="field"><span>קטגוריות הוצאה (שורה לכל קטגוריה)</span><textarea name="expense_categories" rows="5">${app0.expense_categories || ''}</textarea></label></fieldset>
+      <button class="btn btn-primary" type="submit">שמירת הגדרות כספים</button></form>
+    <form class="card" id="chpw2" style="margin-top:2rem;max-width:560px" autocomplete="off"><h2>שינוי סיסמה למערכת הניהול</h2>
+      <p class="muted small">מחליף את הסיסמה של המשתמש המחובר (${S.me.email || ''}).</p>
+      <label class="field"><span>סיסמה חדשה (לפחות 8 תווים)</span><input type="password" name="p" minlength="8" autocomplete="new-password" required></label>
+      <label class="field"><span>אימות הסיסמה החדשה</span><input type="password" name="p2" minlength="8" autocomplete="new-password" required></label>
+      <button class="btn btn-outline">עדכון סיסמה</button></form>`);
+  $('#af4').addEventListener('submit', async (e) => {
+    e.preventDefault(); const v = e.target.elements;
+    try { await A('admin_update_app_settings', { p: { fee_monthly_default: v.fee_monthly_default.value, opening_balance: v.opening_balance.value, treasurer_name: v.treasurer_name.value, receipt_footer: v.receipt_footer.value, receipt_auto_email: v.receipt_auto_email.checked ? '1' : '0', expense_categories: v.expense_categories.value } }); resetSettingsCache(); toast('נשמר'); } catch (ex) { err(ex); }
+  });
+  $('#chpw2').addEventListener('submit', async (e) => {
+    e.preventDefault(); const v = e.target.elements;
+    if (v.p.value.length < 8) return toast('הסיסמה קצרה מדי (לפחות 8 תווים)', 'err');
+    if (v.p.value !== v.p2.value) return toast('הסיסמאות אינן תואמות', 'err');
+    await busy(e.submitter, async () => { try { await adminAuth.changePassword(v.p.value); toast('הסיסמה עודכנה'); e.target.reset(); } catch (ex) { err(ex); } });
+  });
   $('#ff').addEventListener('submit', async (e) => {
     e.preventDefault(); const v = e.target.elements; const o = parseT(v.open.value), c = parseT(v.close.value);
     if (o == null || c == null) return toast('שעות פתיחה/סגירה לא תקינות (HH:MM)', 'err');
@@ -577,7 +697,7 @@ async function pageSettings(el) {
   });
   $('#af3').addEventListener('submit', async (e) => {
     e.preventDefault(); const v = e.target.elements;
-    try { await A('admin_update_app_settings', { p: { registration_mode: v.registration_mode.value, building_code: v.building_code.value, notify_webhook_url: v.notify_webhook_url.value, notify_webhook_secret: v.notify_webhook_secret.value } }); toast('נשמר'); } catch (ex) { err(ex); }
+    try { await A('admin_update_app_settings', { p: { registration_mode: v.registration_mode.value, building_code: v.building_code.value, notify_webhook_url: v.notify_webhook_url.value, notify_webhook_secret: v.notify_webhook_secret.value } }); resetSettingsCache(); toast('נשמר'); } catch (ex) { err(ex); }
   });
 }
 
@@ -585,7 +705,11 @@ async function pageSettings(el) {
 const AL = { 'booking.create': 'יצירת הזמנה', 'booking.update': 'עדכון הזמנה', 'booking.cancel': 'ביטול הזמנה (ע"י דייר)', 'booking.status.approved': 'אישור הזמנה', 'booking.status.rejected': 'דחיית הזמנה', 'booking.status.cancelled': 'ביטול הזמנה (ע"י ועד)', 'booking.status.pending': 'החזרה להמתנה',
   'block.create': 'הוספת חסימה', 'block.delete': 'הסרת חסימה', 'block.recurring.create': 'הוספת חסימה חוזרת', 'block.recurring.delete': 'הסרת חסימה חוזרת', 'apartment.create': 'הוספת דירה', 'apartment.update': 'עדכון דירה', 'apartment.delete': 'מחיקת דירה',
   'resident.create': 'הוספת דייר', 'resident.update': 'עדכון דייר', 'resident.block': 'חסימת דייר', 'resident.delete': 'מחיקת דייר', 'resident.reset_code': 'איפוס קוד אישי', 'resident.import': 'ייבוא דיירים', 'resident.register': 'הרשמה עצמית של דייר',
-  'rules.publish': 'פרסום תקנון', 'facility.update': 'עדכון הגדרות מתקן', 'facility.create': 'הוספת מתקן', 'settings.update': 'עדכון הודעות', 'admin.add': 'הוספת מנהל', 'admin.enable': 'הפעלת מנהל', 'admin.disable': 'השבתת מנהל', 'backup.restore': 'שחזור מגיבוי', 'demo.remove': 'הסרת נתוני דוגמה' };
+  'rules.publish': 'פרסום תקנון', 'facility.update': 'עדכון הגדרות מתקן', 'facility.create': 'הוספת מתקן', 'settings.update': 'עדכון הודעות', 'admin.add': 'הוספת מנהל', 'admin.enable': 'הפעלת מנהל', 'admin.disable': 'השבתת מנהל', 'backup.restore': 'שחזור מגיבוי', 'demo.remove': 'הסרת נתוני דוגמה',
+  'resident.signup': 'הרשמת דייר לאזור האישי', 'resident.verify': 'אישור דייר', 'resident.unverify': 'ביטול אישור דייר', 'resident.set_password': 'סיסמה זמנית לדייר', 'resident.password': 'שינוי סיסמה (דייר)', 'resident.password_reset': 'איפוס סיסמה (דייר)',
+  'supplier.create': 'הוספת ספק', 'supplier.update': 'עדכון ספק', 'supplier.delete': 'מחיקת ספק', 'supplier.deactivate': 'השבתת ספק', 'expense.create': 'רישום הוצאה', 'expense.update': 'עדכון הוצאה', 'expense.delete': 'מחיקת הוצאה',
+  'income.create': 'רישום הכנסה / קבלה', 'income.update': 'עדכון קבלה', 'income.void': 'ביטול קבלה', 'receipt.email': 'שליחת קבלה במייל', 'bylaw.create': 'הוספת תקנון', 'bylaw.update': 'עדכון תקנון', 'bylaw.delete': 'מחיקת תקנון',
+  'ticket.create': 'פנייה חדשה מדייר', 'ticket.update': 'עדכון פנייה' };
 let actQ = '', actOff = 0;
 async function pageActivity(el) {
   mount(el, html`<div class="page-head"><h1>יומן פעילות</h1></div><form class="filters" id="af3"><label class="field" style="flex:3"><span>חיפוש</span><input type="search" name="q" value="${actQ}" placeholder="פעולה, משתמש, מספר הזמנה…"></label><button class="btn btn-primary">חיפוש</button></form><div id="act"></div>`);
@@ -634,8 +758,17 @@ async function pageBackup(el) {
 }
 
 // ------------------------------------------------------------------ ניתוב אירועים
-const PAGE_FN = { dashboard: pageDashboard, bookings: pageBookings, calendar: pageCalendar, blocks: pageBlocks, residents: pageResidents, votes: pageVotes, rules: pageRules, settings: pageSettings, activity: pageActivity, admins: pageAdmins, backup: pageBackup };
+const PAGE_FN = { dashboard: pageDashboard, bookings: pageBookings, calendar: pageCalendar, blocks: pageBlocks, residents: pageResidents, votes: pageVotes, rules: pageRules, settings: pageSettings, activity: pageActivity, admins: pageAdmins, backup: pageBackup,
+  incomes: pageIncomes, expenses: pageExpenses, suppliers: pageSuppliers, reports: pageReports, bylaws: pageBylaws, tickets: pageTickets };
 initAdminVotes({ err, S, render: () => render() });
+initBuilding({ err, S, render: () => render(), appBase });
+document.addEventListener('n12-verify', (e) => { const d = e.detail; verifyRes({ id: d.id, on: d.on ? '1' : '0', name: d.name, apt: d.apt }); });
+async function verifyRes(d) {
+  const on = d.on === '1';
+  if (!(await confirmDialog({ title: on ? `אישור ${d.name}` : `ביטול אישור ${d.name}`, ok: on ? 'אישור' : 'ביטול אישור', danger: !on,
+    body: on ? `לאשר ש"${d.name}" אכן מתגורר/ת או בעלים בדירה ${d.apt}? דייר מאושר רואה את הקבלות של הדירה ויכול להצביע (קול אחד לדירה).` : 'הדייר לא יראה קבלות ולא יוכל להצביע עד לאישור מחדש.' }))) return;
+  try { await A('admin_set_resident_verified', { p_id: d.id, p_verified: on }); toast(on ? 'הדייר אושר' : 'האישור בוטל'); render(); } catch (e) { err(e); }
+}
 const findB = (d) => { try { return JSON.parse(d.b); } catch { return null; } };
 
 onActions(document, {
@@ -656,21 +789,17 @@ onActions(document, {
   delrec: async (d) => { if (await confirmDialog({ title: 'הסרת חסימה חוזרת', ok: 'הסרה' })) { try { await A('admin_delete_recurring_block', { p_id: d.id }); toast('החסימה הוסרה'); render(); } catch (e) { err(e); } } },
   addapt: () => aptModal(null), editapt: (d) => aptModal(aptById(d.id)),
   addres: (d) => residentModal(d.aptId), editres: (d) => residentModal(d.aptId, d.id),
-  blockres: async (d) => {
-    const a = aptById(d.aptId), r = a.residents.find((x) => x.id === d.id), block = !r.blocked;
-    const reason = block ? await confirmDialog({ title: `חסימת ${r.full_name}`, danger: true, ok: 'חסימה', body: 'הדייר לא יוכל לבצע הזמנות חדשות (הזמנות קיימות לא יבוטלו).', input: { label: 'סיבה (לא חובה)' } }) : '';
-    if (reason === null) return;
-    try { await A('admin_upsert_resident', { p_id: r.id, p_apartment: a.id, p_full_name: r.full_name, p_phone: r.phone, p_email: r.email, p_blocked: block, p_blocked_reason: reason || null }); toast(block ? 'הדייר נחסם' : 'החסימה הוסרה'); render(); } catch (e) { err(e); }
-  },
-  verifyres: async (d) => {
-    const on = d.on === '1';
-    if (!(await confirmDialog({ title: on ? `אימות ${d.name}` : `ביטול אימות ${d.name}`, ok: on ? 'אימות' : 'ביטול אימות', danger: !on,
-      body: on ? `לאמת ש"${d.name}" אכן מתגורר/ת בדירה ${d.apt}? רק דיירים מאומתים יכולים להצביע, וכל דירה מקבלת קול אחד.` : 'הדייר לא יוכל להצביע עד לאימות מחדש.' }))) return;
-    try { await A('admin_set_resident_verified', { p_id: d.id, p_verified: on }); toast(on ? 'הדייר אומת' : 'האימות בוטל'); render(); } catch (e) { err(e); }
-  },
+  blockres: (d) => { const a = aptById(d.aptId); blockRes(a, a.residents.find((x) => x.id === d.id)); },
+  verifyres: (d) => verifyRes(d),
+  invite: (d) => { const a = aptById(d.aptId), r = a.residents.find((x) => x.id === d.id); inviteModal({ name: r.full_name, apt: a.number, phone: r.phone, email: r.email }); },
+  rescsv: () => downloadFile(`residents-${todayStr()}.csv`, toCSV([['דירה', 'קומה', 'אכלוס', 'דמי ועד', 'שם', 'סוג', 'טלפון', 'אימייל', 'חשבון באתר'],
+    ...S.apts.flatMap((a) => (a.residents.length ? a.residents : [null]).map((r) => [a.number, a.floor || '', OCC[a.occupancy], a.fee, r?.full_name || '', r ? ROLES[r.role] : '', r?.phone || '', r?.email || '', r ? (r.has_account ? (r.verified ? 'מאושר' : 'ממתין') : 'לא') : '']))]), 'text/csv;charset=utf-8'),
+  dashpay: (d) => payFor(d.apt, d.ym),
+  dashmatrix: () => showMatrix(),
+  dashverify: (d) => verifyRes({ id: d.id, on: '1', name: d.name, apt: d.apt }),
   verifyall: async () => {
     if (!isOwner()) return toast('פעולה זו זמינה למנהל ראשי בלבד', 'err');
-    if (!(await confirmDialog({ title: 'אימות כל הדיירים', ok: 'אימות כולם', body: 'כל הדיירים הרשומים כרגע יסומנו כמאומתים להצבעות. השתמשו בזה רק אם בדקתם שהרשימה נכונה (במיוחד אם קיימת הרשמה עצמית פתוחה).' }))) return;
+    if (!(await confirmDialog({ title: 'אישור כל הדיירים', ok: 'אישור כולם', body: 'כל הדיירים הרשומים כרגע יסומנו כמאושרים (יראו את קבלות הדירה ויוכלו להצביע). השתמשו בזה רק אם בדקתם שהרשימה נכונה (במיוחד אם קיימת הרשמה עצמית פתוחה).' }))) return;
     try { const n = await A('admin_verify_all_residents'); toast(`אומתו ${n} דיירים`); render(); } catch (e) { err(e); }
   },
   newcode: async (d) => {

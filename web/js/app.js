@@ -5,6 +5,7 @@ import {
   fmtMin, fmtRange, HE_MONTHS, HE_DAYS, ymd, parseYMD, dow, daysInMonth, addDays, fmtDateLong, fmtDateShort,
   freeWindows, rangeFree, STATUS, PAY, DEP, badge, bookingTimeText, whatsappLink, icsFile, googleCalLink, money, fmtDateTimeIL, copyText,
 } from './common.js';
+import * as P from './portal.js?v=20261219a';
 
 const EVENT_TYPES = ['יום הולדת', 'אירוע משפחתי', 'מפגש שכנים', 'חגיגה / מסיבה', 'ישיבה / אסיפה', 'אחר'];
 const TOKEN_KEY = 'n12_token', APT_KEY = 'n12_apt';
@@ -70,18 +71,27 @@ async function init() {
   if (!S.f) { mount(view, html`<div class="card"><p>אין כרגע מתקנים פעילים להזמנה.</p></div>`); return; }
   const t = parseYMD(S.cfg.today); S.y = t.y; S.m = t.m;
   if (S.token) { try { S.me = await authed('resident_me'); } catch { /* נוקה ב-api() */ } }
+  P.initPortal({ S, view, authed: (fn, a) => authed(fn, a), fail: (e) => fail(e), renderChrome: () => renderChrome(), route: () => route(), loggedIn: (t, isNew) => loggedIn(t, isNew) });
   route();
   setInterval(async () => { if (!document.hidden && S.view === 'calendar' && !$('#modal-root .modal')) { await refreshConfig(); renderChrome(); loadCalendar(false); } }, 60_000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.view === 'calendar' && !$('#modal-root .modal')) loadCalendar(false); });
 }
 
+const VIEWS = ['calendar', 'mine', 'rules', 'votes', 'receipts', 'tickets', 'bylaws', 'profile'];
 function route() {
   const h = location.hash.replace(/^#\/?/, '');
   const vm = /^vote\/([0-9a-fA-F-]{36})$/.exec(h);
-  S.view = vm ? 'vote' : ['mine', 'rules', 'votes'].includes(h) ? h : 'calendar';
+  S.view = vm ? 'vote' : VIEWS.includes(h) ? h : 'home';
   if (S.view !== 'vote' && S.view !== 'votes' && VM) VM.stopTimers();
+  if (!S.me) { S.view = 'auth'; renderChrome(); P.showAuth(S.loginNote || ''); S.loginNote = ''; return; }
   renderChrome();
-  if (S.view === 'calendar') showCalendar();
+  window.scrollTo(0, 0);
+  if (S.view === 'home') P.showHome();
+  else if (S.view === 'receipts') P.showReceipts();
+  else if (S.view === 'tickets') P.showTickets();
+  else if (S.view === 'bylaws') P.showBylaws();
+  else if (S.view === 'profile') P.showProfile();
+  else if (S.view === 'calendar') showCalendar();
   else if (S.view === 'mine') showMine();
   else if (S.view === 'votes') votes().then((m) => m.showVotesHome()).catch(fail);
   else if (S.view === 'vote') votes().then((m) => m.showVote(vm[1])).catch(fail);
@@ -97,23 +107,36 @@ const ICONS = {
   book: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5zM4 5.5v16M9 8h7"/></svg>',
 };
 ICONS.ballot = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="18" height="9" rx="2"/><path d="M7 12V8.5L12 4l5 4.5V12M9.5 16.5l1.5 1.5 3.5-3.5"/></svg>';
-const NAV_BASE = [['calendar', 'לוח שנה', ICONS.cal, '#/'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'], ['rules', 'תקנון', ICONS.book, '#/rules']];
-const navItems = () => (votingOn() ? [...NAV_BASE.slice(0, 2), ['votes', 'הצבעות', ICONS.ballot, '#/votes'], NAV_BASE[2]] : NAV_BASE);
+ICONS.home = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5h4v5"/></svg>';
+ICONS.receipt = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h3"/></svg>';
+ICONS.tool = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 5.5a4 4 0 0 0 5 5L12 18l-3 3-3-3 3-3 7.5-7.5zM4 20l2-2"/></svg>';
+ICONS.more = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>';
+ICONS.user = '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>';
+const navItems = () => (!S.me ? [] : [
+  ['home', 'בית', ICONS.home, '#/'], ['calendar', 'מועדון דיירים', ICONS.cal, '#/calendar'], ['mine', 'ההזמנות שלי', ICONS.list, '#/mine'],
+  ['receipts', 'תשלומים', ICONS.receipt, '#/receipts'], ['tickets', 'פניות', ICONS.tool, '#/tickets'],
+  ...(votingOn() ? [['votes', 'הצבעות', ICONS.ballot, '#/votes']] : []), ['bylaws', 'תקנונים', ICONS.book, '#/bylaws'], ['profile', 'פרופיל', ICONS.user, '#/profile']]);
+const BOTTOM = ['home', 'calendar', 'receipts', 'tickets'];
 const navLabel = (k, l) => (k === 'votes'
   ? html`${l}<span class="beta">BETA</span>${S.votePending ? html`<span class="vcount" title="הצבעות שממתינות לדירה שלכם">${S.votePending}</span>` : ''}` : l);
 
 function renderChrome() {
   const cfg = S.cfg || {};
   const nav = navItems(), cur = S.view === 'vote' ? 'votes' : S.view;
-  mount($('#desknav'), html`${nav.map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}`);
-  $('#bottomnav').style.setProperty('--cols', nav.length);
-  mount($('#bottomnav'), html`${nav.map(([k, l, ic, h]) => html`<button data-act="nav" data-h="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${raw(ic)}<span>${navLabel(k, l)}</span></button>`)}`);
+  mount($('#desknav'), html`${nav.filter(([k]) => k !== 'profile').map(([k, l, , h]) => html`<a href="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${navLabel(k, l)}</a>`)}`);
+  const bottom = nav.filter(([k]) => BOTTOM.includes(k));
+  const moreOn = nav.length && !BOTTOM.includes(cur);
+  $('#bottomnav').style.setProperty('--cols', bottom.length + (nav.length ? 1 : 0));
+  $('#bottomnav').classList.toggle('hidden', !nav.length);
+  mount($('#bottomnav'), html`${bottom.map(([k, l, ic, h]) => html`<button data-act="nav" data-h="${h}" ${cur === k ? raw('aria-current="page"') : ''}>${raw(ic)}<span>${navLabel(k, l)}</span></button>`)}
+    ${nav.length ? html`<button data-act="more" ${moreOn ? raw('aria-current="page"') : ''}>${raw(ICONS.more)}<span>עוד${S.votePending ? html`<span class="vcount">${S.votePending}</span>` : ''}</span></button>` : ''}`);
   mount($('#userchip'), S.me
-    ? html`<span class="pill">דירה ${S.me.apartment}</span><button class="btn btn-ghost btn-sm" data-act="logout">יציאה</button>`
-    : html`<button class="btn btn-primary btn-sm" data-act="login">כניסת דיירים</button>`);
+    ? html`<a class="pill" href="#/profile" title="הפרופיל שלי">${S.me.full_name.split(' ')[0]} · דירה ${S.me.apartment}</a><button class="btn btn-ghost btn-sm" data-act="logout">יציאה</button>`
+    : '');
   mount($('#announce'), cfg.announcement ? html`<div class="announce"><div class="wrap"><span aria-hidden="true">📢</span><span>${cfg.announcement}</span></div></div>` : '');
-  mount($('#footer'), html`${cfg.contact_info ? html`<p>${cfg.contact_info}</p>` : ''}<p>${cfg.building_name || 'נמל 12'} · מערכת הזמנת חדר דיירים</p>`);
-  document.title = S.view === 'votes' || S.view === 'vote' ? 'הצבעות | נמל 12' : S.view === 'mine' ? 'ההזמנות שלי | נמל 12' : S.view === 'rules' ? 'תקנון | נמל 12' : 'נמל 12 | חדר דיירים';
+  mount($('#footer'), html`${cfg.contact_info ? html`<p>${cfg.contact_info}</p>` : ''}<p>${cfg.building_name || 'נמל 12'} · האזור האישי של הדיירים</p>`);
+  const T = { votes: 'הצבעות', vote: 'הצבעות', mine: 'ההזמנות שלי', rules: 'תקנון', calendar: 'מועדון דיירים', receipts: 'תשלומים וקבלות', tickets: 'פניות', bylaws: 'תקנונים', profile: 'פרופיל', auth: 'כניסה' };
+  document.title = T[S.view] ? `${T[S.view]} | ${cfg.building_name || 'נמל 12'}` : `${cfg.building_name || 'נמל 12'} | האזור האישי`;
 }
 
 // ------------------------------------------------------------------ לוח שנה
@@ -232,106 +255,25 @@ function daySheet(date) {
   m.el.addEventListener('click', (e) => { const b = e.target.closest('[data-act=book-from-sheet]'); if (b) { m.close(); startBooking(b.dataset.date); } });
 }
 
-// ------------------------------------------------------------------ כניסת דיירים
+// ------------------------------------------------------------------ כניסת דיירים (אימייל וסיסמה – ראו portal.js)
 function openLogin(note = '') {
-  if ($('#login-form')) return;
-  const m = openModal(html`
-    <div class="modal-head"><h2>כניסת דיירים</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <form id="login-form" autocomplete="off" novalidate>
-      <div class="modal-body">
-        ${note ? html`<div class="notice">${note}</div>` : ''}
-        <p class="muted">הזינו את מספר הדירה ואת הקוד האישי שקיבלתם מוועד הבית.</p>
-        <div class="form-error hidden" id="login-err" role="alert"></div>
-        <label class="field"><span>מספר דירה</span><input id="lg-apt" type="text" inputmode="text" autocomplete="off" required autofocus value="${ls.get(APT_KEY) || ''}"></label>
-        <label class="field"><span>קוד אישי</span>
-          <div class="row keep" style="align-items:stretch"><input id="lg-code" type="password" inputmode="numeric" autocomplete="off" required style="flex:1">
-          <button type="button" class="btn btn-ghost" id="lg-show" aria-label="הצגת הקוד">הצג</button></div>
-          ${regOpen() ? html`<span class="hint">פעם ראשונה, או שכחתם את הקוד? לחצו "הרשמה / שחזור קוד" למטה.</span>` : html`<span class="hint">אין לכם קוד או שאיבדתם אותו? פנו לוועד הבית.</span>`}</label>
-      </div>
-      <div class="modal-foot"><button class="btn btn-primary" type="submit">כניסה</button>${regOpen() ? html`<button type="button" class="btn btn-ghost" id="lg-reg">הרשמה / שחזור קוד</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div>
-    </form>`, { cls: 'modal-sm', label: 'כניסת דיירים', onClose: () => { S.afterLogin = null; } });
-  const f = m.el.querySelector('#login-form'), err = m.el.querySelector('#login-err');
-  const regBtn = m.el.querySelector('#lg-reg');
-  if (regBtn) regBtn.addEventListener('click', () => { const next = S.afterLogin; m.close(); S.afterLogin = next; openRegister(); });
-  m.el.querySelector('#lg-show').addEventListener('click', (e) => {
-    const i = m.el.querySelector('#lg-code'); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; e.target.textContent = show ? 'הסתר' : 'הצג';
-  });
-  f.addEventListener('submit', async (e) => {
-    e.preventDefault(); err.classList.add('hidden');
-    const apt = m.el.querySelector('#lg-apt').value.trim(), code = m.el.querySelector('#lg-code').value.trim();
-    await busy(f.querySelector('[type=submit]'), async () => {
-      try {
-        const r = await rpc('resident_login', { p_apartment: apt, p_code: code });
-        if (!r.ok) { err.textContent = r.message; err.classList.remove('hidden'); return; }
-        S.token = r.token; ls.set(TOKEN_KEY, r.token); ls.set(APT_KEY, apt);
-        S.me = await authed('resident_me');
-        const next = S.afterLogin; S.afterLogin = null;
-        m.close(); toast(`שלום ${S.me.full_name}, ברוכים הבאים!`);
-        renderChrome(); route();
-        if (next) next();
-      } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
-    });
-  });
+  S.loginNote = note;
+  if (S.view === 'auth') { P.showAuth(note); S.loginNote = ''; } else route();
 }
-
-// ------------------------------------------------------------------ הרשמה עצמית / שחזור קוד
-const regOpen = () => !!S.cfg && ['open', 'code'].includes(S.cfg.registration_mode);
-
-function openRegister() {
-  if ($('#reg-form')) return;
-  const needBC = S.cfg.registration_mode === 'code';
-  const m = openModal(html`
-    <div class="modal-head"><h2>הרשמה / שחזור קוד</h2><button class="x" data-close aria-label="סגירה">×</button></div>
-    <form id="reg-form" autocomplete="off" novalidate>
-      <div class="modal-body">
-        <p class="muted">ממלאים פעם אחת ומקבלים קוד אישי לכניסה. שכחתם את הקוד? הירשמו שוב עם אותה דירה ואותו טלפון – הקוד יוחלף.</p>
-        <div class="form-error hidden" id="reg-err" role="alert"></div>
-        <label class="field"><span>מספר דירה</span><input id="rg-apt" required maxlength="10" autocomplete="off" value="${ls.get(APT_KEY) || ''}"></label>
-        <label class="field"><span>שם מלא</span><input id="rg-name" required maxlength="60" autocomplete="name"></label>
-        <label class="field"><span>טלפון נייד</span><input id="rg-phone" type="tel" inputmode="tel" required maxlength="20" autocomplete="tel"></label>
-        ${needBC ? html`<label class="field"><span>קוד הבניין</span><input id="rg-bc" required maxlength="32" autocomplete="off"><span class="hint">את קוד הבניין פרסם הוועד בקבוצת הוואטסאפ.</span></label>` : ''}
-        <label class="field"><span>קוד אישי (לא חובה)</span><input id="rg-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="6 ספרות, או השאירו ריק">
-          <span class="hint">השאירו ריק והמערכת תפיק לכם קוד אקראי.</span></label>
-      </div>
-      <div class="modal-foot"><button class="btn btn-primary" type="submit">הרשמה וכניסה</button><button type="button" class="btn btn-ghost" data-close>ביטול</button></div>
-    </form>`, { cls: 'modal-sm', label: 'הרשמת דיירים', onClose: () => { S.afterLogin = null; } });
-  const f = m.el.querySelector('#reg-form'), err = m.el.querySelector('#reg-err');
-  f.addEventListener('submit', async (e) => {
-    e.preventDefault(); err.classList.add('hidden');
-    const g = (id) => { const i = m.el.querySelector(id); return i ? i.value.trim() : ''; };
-    await busy(f.querySelector('[type=submit]'), async () => {
-      try {
-        const r = await rpc('resident_register', { p_apartment: g('#rg-apt'), p_name: g('#rg-name'), p_phone: g('#rg-phone'), p_code: g('#rg-code') || null, p_building_code: g('#rg-bc') || null });
-        if (!r.ok) { err.textContent = r.message; err.classList.remove('hidden'); return; }
-        S.token = r.token; ls.set(TOKEN_KEY, r.token); ls.set(APT_KEY, g('#rg-apt'));
-        S.me = await authed('resident_me');
-        const next = S.afterLogin; S.afterLogin = null;
-        m.close(); renderChrome(); route();
-        const done = () => { toast(`שלום ${S.me.full_name}, ברוכים הבאים!`); if (next) next(); };
-        if (r.generated_code) showNewCode(r.generated_code, S.me.apartment, done); else done();
-      } catch (ex) { err.textContent = ex.message; err.classList.remove('hidden'); }
-    });
-  });
-}
-
-function showNewCode(code, apt, done) {
-  const m = openModal(html`
-    <div class="modal-head"><h2>הקוד האישי שלכם</h2></div>
-    <div class="modal-body" style="text-align:center">
-      <p>שמרו את הקוד – תצטרכו אותו בכניסה הבאה:</p>
-      <p style="font-size:2.4rem;font-weight:700;letter-spacing:.3em;direction:ltr;margin:.6rem 0">${code}</p>
-      <p class="muted">דירה ${apt}. אם תשכחו, אפשר להירשם שוב עם אותו טלפון ולקבל קוד חדש.</p>
-    </div>
-    <div class="modal-foot"><button class="btn btn-ghost" id="nc-copy" type="button">העתקת הקוד</button><button class="btn btn-primary" id="nc-ok" type="button">שמרתי, המשך</button></div>`,
-    { cls: 'modal-sm', label: 'קוד אישי חדש', dismissable: false, onClose: () => done() });
-  m.el.querySelector('#nc-copy').addEventListener('click', async () => { await copyText(code); toast('הקוד הועתק'); });
-  m.el.querySelector('#nc-ok').addEventListener('click', () => m.close());
+async function loggedIn(token, isNew = false) {
+  S.token = token; ls.set(TOKEN_KEY, token);
+  S.me = await authed('resident_me');
+  try { S.cfg = await rpc('get_public_config'); } catch { /* ignore */ }
+  const next = S.afterLogin; S.afterLogin = null;
+  toast(isNew ? `ברוכים הבאים, ${S.me.full_name}! ההרשמה הושלמה.` : `שלום ${S.me.full_name}!`);
+  route();
+  if (next) next();
 }
 
 async function logout() {
   const t = S.token; S.token = null; S.me = null; S.my = null; ls.set(TOKEN_KEY, null);
   try { await rpc('resident_logout', { p_token: t }); } catch { /* ignore */ }
-  toast('התנתקתם בהצלחה'); route();
+  toast('התנתקתם בהצלחה'); location.hash = '#/'; route();
 }
 
 function requireLogin(next, note) {
@@ -611,6 +553,13 @@ onActions(document, {
   edit: (d) => { const b = findBooking(d.id); if (b) startBooking(b.event_date, b); },
   cancel: (d) => cancelBooking(d.id),
   'print-page': () => window.print(),
+  more: () => {
+    const items = navItems().filter(([k]) => !BOTTOM.includes(k));
+    const m = openModal(html`<div class="modal-head"><h2>תפריט</h2><button class="x" data-close aria-label="סגירה">×</button></div>
+      <div class="modal-body"><div class="menu-list">${items.map(([k, l, ic, h]) => html`<a href="${h}" data-close>${raw(ic)}<span>${navLabel(k, l)}</span></a>`)}
+        <button data-act="logout" data-close>${raw(ICONS.user)}<span>יציאה</span></button></div></div>`, { cls: 'modal-sm', label: 'תפריט' });
+    return m;
+  },
 });
 
 init();
