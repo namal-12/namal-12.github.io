@@ -13,9 +13,10 @@ do $c$ begin
   end if;
 end $c$;
 
--- קומות לפי מבנה הבניין: קומה 1 – דירות 1–2, קומות 2–20 – ארבע דירות בכל קומה (3–78), קומה 21 – דירות 80–81
-update apartments set floor = case when number::int <= 2 then '1' when number::int <= 78 then ((number::int - 3) / 4 + 2)::text else '21' end
- where floor is null and number ~ '^[0-9]{1,3}$' and number::int between 1 and 81 and number::int <> 79;
+-- קומות לפי מבנה הבניין: קומה 1 – דירות 1–2, קומות 2–19 – ארבע דירות בכל קומה (75 בקומה 19), קומה 20 – דירות 76–79, קומה 21 – דירות 80–81
+update apartments set floor = case when number::int <= 2 then '1' when number::int <= 75 then least((number::int - 3) / 4 + 2, 19)::text
+                                   when number::int <= 79 then '20' else '21' end
+ where floor is null and number ~ '^[0-9]{1,3}$' and number::int between 1 and 81;
 
 create or replace function _photo_ok(v text) returns text language plpgsql immutable as $$
 begin
