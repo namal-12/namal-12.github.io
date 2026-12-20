@@ -1,5 +1,5 @@
 -- =============================================================================
---  010 – רשימת הדיירים באזור האישי מציגה שמות בלבד. טלפון ואימייל של דיירים
+--  010 – רשימת הדיירים באזור האישי מציגה שמות וקומות בלבד (אכלוס, חניה וסוג דייר – רק לוועד). טלפון ואימייל של דיירים
 --  אחרים נראים רק במסך הניהול (גם לחברי ועד). כל דייר רואה את הפרטים של עצמו.
 --  הקובץ אידמפוטנטי.
 -- =============================================================================
@@ -15,12 +15,12 @@ begin
   v_ed := _directory_editor(r);
   return jsonb_build_object('verified', true, 'can_edit_all', v_ed, 'me', r.id,
     'apartments', coalesce((
-      select jsonb_agg(jsonb_build_object('id', a.id, 'number', a.number, 'floor', a.floor, 'parking', a.parking, 'occupancy', a.occupancy,
+      select jsonb_agg(jsonb_build_object('id', a.id, 'number', a.number, 'floor', a.floor, 'parking', case when v_ed then a.parking end, 'occupancy', case when v_ed then a.occupancy end,
         'residents', coalesce((
-          select jsonb_agg(jsonb_build_object('id', x.id, 'full_name', x.full_name, 'role', x.role, 'mine', x.id = r.id,
+          select jsonb_agg(jsonb_build_object('id', x.id, 'full_name', x.full_name, 'role', case when v_ed or x.id = r.id then x.role end, 'mine', x.id = r.id,
                    'phone', case when x.id = r.id then x.phone end,
                    'email', case when x.id = r.id then x.email end,
-                   'share_phone', x.share_phone, 'has_account', x.password_hash is not null)
+                   'share_phone', case when x.id = r.id then x.share_phone end, 'has_account', x.password_hash is not null)
                  order by (x.role = 'owner') desc, x.created_at)
             from residents x where x.apartment_id = a.id and not x.blocked), '[]'::jsonb))
         order by (case when a.number ~ '^[0-9]+$' then lpad(a.number, 10, '0') else a.number end))

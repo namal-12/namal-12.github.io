@@ -252,6 +252,7 @@ async function rejects(p, re) {
     assert.equal(d5.verified, true); assert.equal(d5.can_edit_all, false);
     const nine = d5.apartments.find((a) => a.number === '9').residents[0];
     assert.equal(nine.phone, null, 'טלפון של שכן מוסתר כשלא שותף'); assert.equal(nine.email, null);
+    assert.equal(nine.role, null, 'סוג דייר של שכן מוסתר'); assert.equal(d5.apartments.find((a) => a.number === '9').occupancy, null, 'אכלוס מוסתר מדיירים');
     await rejects(R('resident_directory_save', { p_token: tok5, p_id: nine.id, p: { full_name: 'פריצה' } }), /רק את הפרטים שלך/);
     await rejects(R('resident_directory_save', { p_token: tok5, p_id: null, p: { full_name: 'חדש', apartment: '77' } }), /רק ועד הבית/);
     const me = d5.apartments.find((a) => a.number === '5').residents.find((r) => r.mine);

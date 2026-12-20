@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219n';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261220a';
 import { bookingTimeText, badge } from './common.js';
 
 // תשלומים/קבלות ופניות לוועד – עדיין לא פתוחים לדיירים (מוצג "בקרוב")
@@ -111,7 +111,7 @@ export async function showHome() {
     <div class="tiles">
       <a class="tile" href="#/calendar"><span class="t-ic">📅</span><b>מועדון דיירים</b><span>${h.upcoming.length ? `${h.upcoming.length} הזמנות קרובות` : 'לוח שנה והזמנה'}</span></a>
       <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>רשימת דיירים</b><span>הדיירים לפי דירה</span></a>
-      <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
+      <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count + 1} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
       ${S().cfg?.voting_enabled ? html`<a class="tile" href="#/votes"><span class="t-ic">🗳️</span><b>הצבעות</b><span>${S().votePending ? `${S().votePending} ממתינות להצבעה` : 'הצבעות הבניין'}</span></a>` : ''}
       ${me.is_committee ? html`<a class="tile" href="admin.html"><span class="t-ic">🛡️</span><b>ניהול הבניין</b><span>פניות, כספים, דיירים והגדרות</span></a>` : ''}
       <a class="tile" href="#/profile"><span class="t-ic">👤</span><b>הפרופיל שלי</b><span>פרטים ושינוי סיסמה</span></a>
@@ -231,7 +231,7 @@ export async function showDirectory() {
     return;
   }
   mount(C.view, html`<div class="page-head"><h1>רשימת דיירים</h1>${DIR.can_edit_all ? html`<button class="btn btn-primary" data-act="dirnew">+ הוספת דייר</button>` : ''}</div>
-    <p class="muted small">${DIR.can_edit_all ? 'כחבר ועד אפשר לערוך, להוסיף ולמחוק דיירים. טלפונים ואימיילים מוצגים רק במסך הניהול.' : 'אפשר לערוך את הפרטים שלכם. ברשימה מוצגים שמות בלבד, בלי טלפונים ואימיילים.'}</p>
+    <p class="muted small">${DIR.can_edit_all ? 'כחבר ועד אפשר לערוך, להוסיף ולמחוק דיירים. טלפונים ואימיילים מוצגים רק במסך הניהול.' : 'אפשר לערוך את הפרטים שלכם. ברשימה מוצגים שמות הדיירים וקומות בלבד.'}</p>
     <div class="dir-search"><input type="search" id="dir-q" placeholder="חיפוש לפי שם או מספר דירה" value="${DIR_Q}" aria-label="חיפוש"></div>
     <div id="dir-list"></div>`);
   const draw = () => {
@@ -240,10 +240,10 @@ export async function showDirectory() {
       .filter((a) => a.residents.length || (!q && DIR.can_edit_all) || (q && a.number.toLowerCase() === q));
     const n = apts.reduce((x, a) => x + a.residents.length, 0);
     mount($('#dir-list'), apts.length ? html`<p class="muted small">${n} דיירים · ${apts.length} דירות</p><div class="dir-grid">${apts.map((a) => html`<article class="card dir-apt">
-      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}${a.parking ? html`<span class="muted small"> · חניה ${a.parking}</span>` : ''}
-        ${DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="dirnew" data-apt="${a.id}" title="הוספת דייר לדירה ${a.number}">+ דייר</button>` : a.occupancy !== 'unset' ? html`<span class="chip occ-${a.occupancy}">${OCC[a.occupancy]}</span>` : ''}</h3>
+      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}${DIR.can_edit_all && a.parking ? html`<span class="muted small"> · חניה ${a.parking}</span>` : ''}
+        ${DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="dirnew" data-apt="${a.id}" title="הוספת דייר לדירה ${a.number}">+ דייר</button>` : ''}</h3>
       ${DIR.can_edit_all ? html`<div class="seg seg-sm dir-occ" role="radiogroup" aria-label="אכלוס דירה ${a.number}">${['owner', 'rented', 'unset'].map((k) => html`<label><input type="radio" name="occ-${a.id}" value="${k}" data-apt="${a.id}" ${a.occupancy === k ? 'checked' : ''}>${OCC[k]}</label>`)}</div>` : ''}
-      ${a.residents.length ? a.residents.map((r) => html`<div class="dir-row ${r.mine ? 'mine' : ''}"><div class="grow"><b>${r.full_name}</b>${r.mine ? html` <span class="chip">אני</span>` : ''} <span class="muted small">${ROLES[r.role] || ''}</span>
+      ${a.residents.length ? a.residents.map((r) => html`<div class="dir-row ${r.mine ? 'mine' : ''}"><div class="grow"><b>${r.full_name}</b>${r.mine ? html` <span class="chip">אני</span>` : ''} ${DIR.can_edit_all || r.mine ? html`<span class="muted small">${ROLES[r.role] || ''}</span>` : ''}
           ${r.mine && r.phone ? html`<br><span class="ltr small muted">${r.phone}</span>` : ''}</div>
         ${r.mine || DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="diredit" data-id="${r.id}">עריכה</button>` : ''}</div>`) : html`<p class="muted small" style="margin:0">אין דיירים רשומים.</p>`}
     </article>`)}</div>` : html`<div class="card empty">לא נמצאו דיירים.</div>`);
