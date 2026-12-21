@@ -1,7 +1,7 @@
 // האזור האישי של הדייר: כניסה/הרשמה באימייל וסיסמה, עמוד בית, קבלות, פניות, תקנונים, פרופיל.
 import { rpc } from './api.js';
 import { html, mount, $, toast, openModal, confirmDialog, busy, onActions, fmtDateShort, fmtDateLong, fmtDateTimeIL, money, HE_MONTHS } from './common.js';
-import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261219m';
+import { ROLES, OCC, TSTATUS, TICKET_CATS, receiptModal, incomeFor, periodsText, monthChips, ymLabel } from './finance.js?v=20261220b';
 import { bookingTimeText, badge } from './common.js';
 
 // תשלומים/קבלות ופניות לוועד – עדיין לא פתוחים לדיירים (מוצג "בקרוב")
@@ -109,14 +109,14 @@ export async function showHome() {
   mount(C.view, html`<div class="home-hello"><h1>שלום ${me.full_name.split(' ')[0]} 👋</h1><p class="muted">דירה ${me.apartment}${me.floor ? ` · קומה ${me.floor}` : ''} · ${ROLES[me.role] || ''}</p></div>
     ${!me.verified ? html`<div class="notice warn">החשבון שלכם ממתין לאישור ועד הבית. אחרי האישור תוכלו לראות את רשימת הדיירים ולהצביע. כל שאר האפשרויות זמינות כבר עכשיו.</div>` : ''}
     <div class="tiles">
-      <div class="tile soon" aria-disabled="true"><span class="t-ic">🧾</span><b>תשלומים וקבלות</b><span>בקרוב</span></div>
-      <div class="tile soon" aria-disabled="true"><span class="t-ic">🛠️</span><b>פניות לוועד</b><span>בקרוב</span></div>
       <a class="tile" href="#/calendar"><span class="t-ic">📅</span><b>מועדון דיירים</b><span>${h.upcoming.length ? `${h.upcoming.length} הזמנות קרובות` : 'לוח שנה והזמנה'}</span></a>
       <a class="tile" href="#/directory"><span class="t-ic">👥</span><b>רשימת דיירים</b><span>הדיירים לפי דירה</span></a>
-      <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
+      <a class="tile" href="#/bylaws"><span class="t-ic">📘</span><b>תקנוני הבניין</b><span>${h.bylaws_count ? `${h.bylaws_count + 1} תקנונים` : 'תקנון חדר הדיירים'}</span></a>
       ${S().cfg?.voting_enabled ? html`<a class="tile" href="#/votes"><span class="t-ic">🗳️</span><b>הצבעות</b><span>${S().votePending ? `${S().votePending} ממתינות להצבעה` : 'הצבעות הבניין'}</span></a>` : ''}
       ${me.is_committee ? html`<a class="tile" href="admin.html"><span class="t-ic">🛡️</span><b>ניהול הבניין</b><span>פניות, כספים, דיירים והגדרות</span></a>` : ''}
       <a class="tile" href="#/profile"><span class="t-ic">👤</span><b>הפרופיל שלי</b><span>פרטים ושינוי סיסמה</span></a>
+      <div class="tile soon" aria-disabled="true"><span class="t-ic">🧾</span><b>תשלומים וקבלות</b><span>בקרוב</span></div>
+      <div class="tile soon" aria-disabled="true"><span class="t-ic">🛠️</span><b>פניות לוועד</b><span>בקרוב</span></div>
     </div>
     ${h.upcoming.length ? html`<div class="card"><h2>ההזמנות הקרובות שלי</h2>${h.upcoming.map((b) => html`<div class="res-row"><div class="grow"><b>${fmtDateLong(b.event_date)}</b><br><span class="muted small">${bookingTimeText(b)} · ${b.event_type}</span></div>${badge(b)}</div>`)}
       <a class="btn btn-ghost btn-sm" href="#/mine">לכל ההזמנות</a></div>` : ''}`);
@@ -231,7 +231,7 @@ export async function showDirectory() {
     return;
   }
   mount(C.view, html`<div class="page-head"><h1>רשימת דיירים</h1>${DIR.can_edit_all ? html`<button class="btn btn-primary" data-act="dirnew">+ הוספת דייר</button>` : ''}</div>
-    <p class="muted small">${DIR.can_edit_all ? 'כחבר ועד אפשר לערוך, להוסיף ולמחוק דיירים.' : 'אפשר לערוך את הפרטים שלכם. טלפון מוצג לשכנים רק אם בחרתם לשתף אותו.'}</p>
+    <p class="muted small">${DIR.can_edit_all ? 'כחבר ועד אפשר לערוך, להוסיף ולמחוק דיירים. טלפונים ואימיילים מוצגים רק במסך הניהול.' : 'אפשר לערוך את הפרטים שלכם ושל מי שגר איתכם בדירה: שם, מספר חניה ותמונה.'}</p>
     <div class="dir-search"><input type="search" id="dir-q" placeholder="חיפוש לפי שם או מספר דירה" value="${DIR_Q}" aria-label="חיפוש"></div>
     <div id="dir-list"></div>`);
   const draw = () => {
@@ -240,12 +240,12 @@ export async function showDirectory() {
       .filter((a) => a.residents.length || (!q && DIR.can_edit_all) || (q && a.number.toLowerCase() === q));
     const n = apts.reduce((x, a) => x + a.residents.length, 0);
     mount($('#dir-list'), apts.length ? html`<p class="muted small">${n} דיירים · ${apts.length} דירות</p><div class="dir-grid">${apts.map((a) => html`<article class="card dir-apt">
-      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}${a.parking ? html`<span class="muted small"> · חניה ${a.parking}</span>` : ''}
-        ${DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="dirnew" data-apt="${a.id}" title="הוספת דייר לדירה ${a.number}">+ דייר</button>` : a.occupancy !== 'unset' ? html`<span class="chip occ-${a.occupancy}">${OCC[a.occupancy]}</span>` : ''}</h3>
+      <h3><span class="dir-no">${a.number}</span>דירה ${a.number}${a.floor ? html`<span class="muted small"> · קומה ${a.floor}</span>` : ''}
+        ${DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="dirnew" data-apt="${a.id}" title="הוספת דייר לדירה ${a.number}">+ דייר</button>` : ''}</h3>
       ${DIR.can_edit_all ? html`<div class="seg seg-sm dir-occ" role="radiogroup" aria-label="אכלוס דירה ${a.number}">${['owner', 'rented', 'unset'].map((k) => html`<label><input type="radio" name="occ-${a.id}" value="${k}" data-apt="${a.id}" ${a.occupancy === k ? 'checked' : ''}>${OCC[k]}</label>`)}</div>` : ''}
-      ${a.residents.length ? a.residents.map((r) => html`<div class="dir-row ${r.mine ? 'mine' : ''}"><div class="grow"><b>${r.full_name}</b>${r.mine ? html` <span class="chip">אני</span>` : ''} <span class="muted small">${ROLES[r.role] || ''}</span>
-          ${r.phone ? html`<br><a class="ltr small" href="tel:${r.phone}">${r.phone}</a>` : ''}${r.email && DIR.can_edit_all ? html`<span class="muted small"> · <span class="ltr">${r.email}</span></span>` : ''}</div>
-        ${r.mine || DIR.can_edit_all ? html`<button class="btn btn-ghost btn-sm" data-act="diredit" data-id="${r.id}">עריכה</button>` : ''}</div>`) : html`<p class="muted small" style="margin:0">אין דיירים רשומים.</p>`}
+      ${a.residents.length ? a.residents.map((r) => html`<div class="dir-row ${r.mine ? 'mine' : ''}">${avatar(r)}<div class="grow"><b>${r.full_name}</b>${r.mine ? html` <span class="chip">אני</span>` : ''} <span class="muted small">${ROLES[r.role] || ''}</span>
+          ${r.parking ? html`<br><span class="muted small">🅿️ חניה ${r.parking}</span>` : ''}</div>
+        ${r.can_edit ? html`<button class="btn btn-ghost btn-sm" data-act="diredit" data-id="${r.id}">עריכה</button>` : ''}</div>`) : html`<p class="muted small" style="margin:0">אין דיירים רשומים.</p>`}
     </article>`)}</div>` : html`<div class="card empty">לא נמצאו דיירים.</div>`);
   };
   $('#dir-q').addEventListener('input', (e) => { DIR_Q = e.target.value; draw(); });
@@ -257,6 +257,24 @@ export async function showDirectory() {
     catch (ex) { a.occupancy = prev; draw(); C.fail(ex); }
   });
   draw();
+}
+
+const initials = (n) => (n || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('');
+const avatar = (r, size = '') => html`<span class="avatar ${size}" style="${r.photo ? `background-image:url('${r.photo}')` : ''}">${r.photo ? '' : initials(r.full_name)}</span>`;
+// מקטין תמונה לריבוע 192px בפורמט JPEG (בערך 10–20KB)
+function shrinkPhoto(file) {
+  return new Promise((ok, bad) => {
+    const img = new Image(); const fr = new FileReader();
+    img.onload = () => {
+      const n = 192, c = document.createElement('canvas'); c.width = n; c.height = n;
+      const k = Math.min(img.width, img.height), x = (img.width - k) / 2, y = (img.height - k) / 2;
+      c.getContext('2d').drawImage(img, x, y, k, k, 0, 0, n, n);
+      ok(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = () => bad(new Error('img'));
+    fr.onload = () => { img.src = fr.result; }; fr.onerror = () => bad(new Error('read'));
+    fr.readAsDataURL(file);
+  });
 }
 
 function dirFind(id) { for (const a of DIR.apartments) { const r = a.residents.find((x) => x.id === id); if (r) return [a, r]; } return [null, null]; }
@@ -276,31 +294,37 @@ function dirModal(aptId, id) {
         ${r ? '' : html`<label class="field"><span>דירה *</span><select name="apt">${a0 ? '' : html`<option value="-">בחירת דירה…</option>`}${choices.map((x) => html`<option value="${x.v}" ${a0 && a0.id === x.v ? 'selected' : ''}>דירה ${x.n}</option>`)}<option value="">דירה אחרת…</option></select></label>
           <label class="field hidden" id="dir-newapt"><span>מספר דירה חדשה</span><input name="aptno" maxlength="10"></label>`}
         <label class="field"><span>שם מלא *</span><input name="name" required maxlength="80" value="${r?.full_name || ''}"></label>
-        <label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" value="${r?.phone || ''}"></label>
-        ${ed ? html`<label class="field"><span>מספר חניה (של הדירה)</span><input name="parking" maxlength="40" value="${aptOf?.parking || ''}" placeholder="אפשר כל מספר"></label>` : ''}
-        ${ed && !self ? html`<label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr" value="${r?.email || ''}" ${r?.has_account ? 'readonly title="לדייר יש חשבון באתר, את האימייל משנים בניהול"' : ''}></label>` : ''}
+        ${!r || self ? html`<label class="field"><span>טלפון</span><input name="phone" type="tel" dir="ltr" value="${r?.phone || ''}"></label>` : ''}
+        <label class="field"><span>מספר חניה</span><input name="parking" maxlength="40" value="${r?.parking || ''}" placeholder="אפשר כל מספר"></label>
+        ${ed && !r ? html`<label class="field"><span>אימייל</span><input name="email" type="email" dir="ltr"></label>` : ''}
       </div>
-      <label class="check"><input type="checkbox" name="share" ${r?.share_phone ? 'checked' : ''}><span>להציג את הטלפון לשאר הדיירים ברשימה</span></label>
-      ${self ? html`<p class="muted small">את האימייל ואת הסיסמה משנים בעמוד <a href="#/profile">הפרופיל</a>.</p>` : ''}
+      <div class="field"><span>תמונה</span><div class="photo-edit">${avatar(r || {}, 'lg')}<label class="btn btn-outline btn-sm">בחירת תמונה<input type="file" accept="image/*" name="photo" hidden></label>${r?.photo ? html`<button type="button" class="btn btn-ghost btn-sm" data-nophoto>הסרה</button>` : ''}</div></div>
+      ${self ? html`<p class="muted small">את האימייל ואת הסיסמה משנים בעמוד <a href="#/profile">הפרופיל</a>.</p>` : r ? html`<p class="muted small">טלפון ואימייל של דיירים מעדכנים במסך הניהול.</p>` : ''}
     </div>
     <div class="modal-foot"><button class="btn btn-primary" type="submit">שמירה</button>${ed && r && !self && !r.has_account ? html`<button type="button" class="btn btn-danger-outline" data-del>מחיקה</button>` : ''}<button type="button" class="btn btn-ghost" data-close>ביטול</button></div></form>`, { cls: 'modal-sm' });
   const sel = m.el.querySelector('[name=apt]');
-  if (sel) sel.addEventListener('change', () => {
-    m.el.querySelector('#dir-newapt').classList.toggle('hidden', sel.value !== '');
-    const c = choices.find((x) => x.v === sel.value); if (m.el.querySelector('[name=parking]')) m.el.querySelector('[name=parking]').value = c ? c.parking : '';
+  if (sel) sel.addEventListener('change', () => m.el.querySelector('#dir-newapt').classList.toggle('hidden', sel.value !== ''));
+  let photo; // undefined = ללא שינוי, '' = הסרה
+  const pv = m.el.querySelector('.photo-edit .avatar');
+  m.el.querySelector('[name=photo]').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try { photo = await shrinkPhoto(file); pv.innerHTML = ''; pv.style.backgroundImage = `url("${photo}")`; } catch { toast('לא ניתן לקרוא את התמונה', 'err'); }
   });
+  const np = m.el.querySelector('[data-nophoto]');
+  if (np) np.addEventListener('click', () => { photo = ''; pv.style.backgroundImage = ''; pv.textContent = initials(r.full_name); np.remove(); });
   m.el.querySelector('#dirf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = e.target.elements;
-    const p = { full_name: f.name.value, phone: f.phone.value, share_phone: f.share.checked, role: f.role ? f.role.value : (r?.role || 'owner') };
+    const p = { full_name: f.name.value, role: f.role ? f.role.value : (r?.role || 'owner') };
+    if (f.phone) p.phone = f.phone.value;
+    p.parking = f.parking.value;
+    if (photo !== undefined) p.photo = photo;
     if (f.email) p.email = f.email.value;
     if (!r) {
       if (f.apt.value === '-') return toast('יש לבחור דירה', 'err');
       if (f.apt.value.startsWith('new:')) { p.apartment = f.apt.value.slice(4); } else { p.apartment_id = f.apt.value; p.apartment = f.aptno.value; }
-      if (f.parking) p.parking = f.parking.value;
     }
     await busy(e.submitter, async () => {
       try {
-        if (r && f.parking && f.parking.value.trim() !== (aptOf?.parking || '')) await C.authed('resident_directory_set_parking', { p_apartment_id: aptOf.id, p_parking: f.parking.value });
         await C.authed('resident_directory_save', { p_id: r ? r.id : null, p }); m.close(); toast('נשמר'); showDirectory(); } catch (ex) { C.fail(ex); }
     });
   });

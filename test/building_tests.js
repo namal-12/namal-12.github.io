@@ -25,7 +25,7 @@ async function rejects(p, re) {
 (async () => {
   console.log('מכין מסד נתונים נקי…');
   execSync(`runuser -u postgres -- psql -q -c "drop database if exists ${process.env.N12_DB}" -c "create database ${process.env.N12_DB}" 2>&1 || true`, { stdio: 'pipe' });
-  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql', 'supabase/008_parking.sql', 'supabase/009_optional_email.sql']) {
+  for (const f of ['test/stub_supabase.sql', 'supabase/schema.sql', 'supabase/006_building_management.sql', 'supabase/007_resident_directory.sql', 'supabase/008_parking.sql', 'supabase/009_optional_email.sql', 'supabase/010_directory_names_only.sql']) {
     const r = await runSql(fs.readFileSync(path.join(ROOT, f), 'utf8'));
     if (r.code !== 0) { console.error(f, r.err); process.exit(1); }
   }
@@ -252,26 +252,39 @@ async function rejects(p, re) {
     assert.equal(d5.verified, true); assert.equal(d5.can_edit_all, false);
     const nine = d5.apartments.find((a) => a.number === '9').residents[0];
     assert.equal(nine.phone, null, 'טלפון של שכן מוסתר כשלא שותף'); assert.equal(nine.email, null);
-    await rejects(R('resident_directory_save', { p_token: tok5, p_id: nine.id, p: { full_name: 'פריצה' } }), /רק את הפרטים שלך/);
+    assert.equal(nine.role, 'owner', 'בעלים/שוכר מוצג'); assert.equal(nine.can_edit, false); assert.equal(d5.apartments.find((a) => a.number === '9').occupancy, null, 'אכלוס מוסתר מדיירים');
+    await rejects(R('resident_directory_save', { p_token: tok5, p_id: nine.id, p: { full_name: 'פריצה' } }), /רק את הפרטים שלך ושל מי שגר איתך/);
     await rejects(R('resident_directory_save', { p_token: tok5, p_id: null, p: { full_name: 'חדש', apartment: '77' } }), /רק ועד הבית/);
     const me = d5.apartments.find((a) => a.number === '5').residents.find((r) => r.mine);
-    await R('resident_directory_save', { p_token: tok5, p_id: me.id, p: { full_name: 'שוכר חמש מעודכן', phone: '0505555555', share_phone: true, role: 'owner' } });
-    const after = await runSql(`select full_name||'|'||role||'|'||share_phone from residents where id='${me.id}'`);
-    assert.equal(after.out.trim(), 'שוכר חמש מעודכן|tenant|true', 'דייר לא משנה לעצמו סוג דייר');
+    const pic = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+    await R('resident_directory_save', { p_token: tok5, p_id: me.id, p: { full_name: 'שוכר חמש מעודכן', phone: '0505555555', parking: '14', photo: pic, role: 'owner' } });
+    const after = await runSql(`select full_name||'|'||role||'|'||parking||'|'||(photo is not null) from residents where id='${me.id}'`);
+    assert.equal(after.out.trim(), 'שוכר חמש מעודכן|tenant|14|true', 'דייר לא משנה לעצמו סוג דייר; חניה ותמונה נשמרות');
+    await rejects(R('resident_directory_save', { p_token: tok5, p_id: me.id, p: { full_name: 'x y', photo: 'javascript:alert(1)' } }), /התמונה/);
+    // בן דירה: אפשר לערוך שם/חניה/תמונה, לא טלפון
+    const mate = (await runSql(`insert into residents(apartment_id, full_name, phone, role, code_hash) select apartment_id, 'שותפה בדירה', '0509990000', 'tenant', 'x' from residents where id='${me.id}' returning id`)).out.trim().split('\n')[0].trim();
+    const dm = await R('resident_directory', { p_token: tok5 });
+    assert.equal(dm.apartments.find((a) => a.number === '5').residents.find((r) => r.id === mate).can_edit, true);
+    await R('resident_directory_save', { p_token: tok5, p_id: mate, p: { full_name: 'שותפה מעודכנת', parking: '15', phone: '0501111111', role: 'owner' } });
+    assert.equal((await runSql(`select full_name||'|'||parking||'|'||phone||'|'||role from residents where id='${mate}'`)).out.trim(), 'שותפה מעודכנת|15|0509990000|tenant');
     const tokNine = (await R('resident_login_email', { p_email: 'nine@test.il', p_password: 'Nine#Pass99' })).token;
     const d9 = await R('resident_directory', { p_token: tokNine });
-    assert.equal(d9.apartments.find((a) => a.number === '5').residents.find((r) => r.id === me.id).phone, '0505555555', 'טלפון ששותף מוצג');
+    const me9 = d9.apartments.find((a) => a.number === '5').residents.find((r) => r.id === me.id);
+    assert.equal(me9.phone, null, 'טלפון לא מוצג לשכנים'); assert.equal(me9.parking, '14'); assert.equal(me9.photo, pic);
+    assert.equal(d5.apartments.find((a) => a.number === '5').residents.find((r) => r.mine).email, 'tenant5@test.il', 'דייר רואה את הפרטים של עצמו');
   });
   await test('אלפון: דייר שהאימייל שלו של מנהל עורך, מוסיף ומוחק', async () => {
     const tok = (await R('resident_login_email', { p_email: 'owner@test.il', p_password: 'Owner#Pass1' })).token;
     const d = await R('resident_directory', { p_token: tok });
     assert.equal(d.can_edit_all, true);
+    assert.equal(d.apartments.find((a) => a.number === '9').residents[0].phone, null, 'גם ועד לא רואה טלפונים באזור האישי');
     assert.equal((await R('resident_me', { p_token: tok })).is_committee, true);
     assert.equal((await R('resident_me', { p_token: tok5 })).is_committee, false);
     const n = await R('resident_directory_save', { p_token: tok, p_id: null, p: { full_name: 'דיירת חדשה', apartment: '88', phone: '0541234567', role: 'tenant' } });
     const nine = d.apartments.find((a) => a.number === '9').residents[0];
-    assert.ok(nine.phone, 'ועד רואה טלפונים');
-    await R('resident_directory_save', { p_token: tok, p_id: nine.id, p: { full_name: 'דייר תשע', email: 'nine@test.il', phone: nine.phone, role: 'tenant' } });
+    const before9 = (await runSql(`select coalesce(phone,'')||'|'||coalesce(email,'') from residents where id='${nine.id}'`)).out.trim();
+    await R('resident_directory_save', { p_token: tok, p_id: nine.id, p: { full_name: 'דייר תשע', role: 'tenant' } });
+    assert.equal((await runSql(`select coalesce(phone,'')||'|'||coalesce(email,'') from residents where id='${nine.id}'`)).out.trim(), before9, 'עריכת שם לא מוחקת טלפון ואימייל');
     await rejects(R('resident_directory_save', { p_token: tok, p_id: nine.id, p: { full_name: 'דייר תשע', email: 'other@test.il' } }), /רק בניהול/);
     await rejects(R('resident_directory_delete', { p_token: tok, p_id: nine.id }), /רק בניהול/);
     assert.equal((await R('resident_directory_delete', { p_token: tok, p_id: n.id })).ok, true);
@@ -284,7 +297,7 @@ async function rejects(p, re) {
     const nw = await R('resident_directory_save', { p_token: tok, p_id: null, p: { full_name: 'דייר חניה', apartment: '82', parking: 'B-12, 13' } });
     let dd = await R('resident_directory', { p_token: tok });
     const a82 = dd.apartments.find((a) => a.number === '82');
-    assert.equal(a82.parking, 'B-12, 13'); assert.ok(a82.residents.some((x) => x.id === nw.id));
+    assert.equal(a82.residents.find((x) => x.id === nw.id).parking, 'B-12, 13');
     await R('resident_directory_set_parking', { p_token: tok, p_apartment_id: a82.id, p_parking: '77' });
     await rejects(R('resident_directory_set_parking', { p_token: tok5, p_apartment_id: a82.id, p_parking: '1' }), /רק ועד הבית/);
     assert.equal((await A('admin_list_apartments')).find((a) => a.number === '82').parking, '77');
